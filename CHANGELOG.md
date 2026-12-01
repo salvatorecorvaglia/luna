@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-01
+
+### Changed
+
+- Update pnpm, Electron, TanStack Query, and frontend tooling.
+- Update the AWS SDK S3 packages to `3.1182.0`, React Virtual to `3.14.31`, Lucide to `1.85.0`, and tailwind-merge to `3.7.2`.
+- Add regression coverage for cancelling the startup update check.
+
+### Security
+
+- Pin affected `minimatch` versions in Electron packaging to `11.0.1`.
+
 ## [1.3.1] - 2026-11-20
 
 ### Added
