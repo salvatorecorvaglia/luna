@@ -1,5 +1,6 @@
 import { getCiphers } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, stat } from 'node:fs/promises';
 import { IPC } from '@shared/constants';
 import type { AuthType } from '@shared/types/connection';
 import { type CipherAlgorithm, type ConnectConfig, utils } from 'ssh2';
@@ -88,6 +89,7 @@ export interface BuildConfigOptions {
  * key file invalidates automatically.
  */
 const KEY_CACHE_MAX = 8;
+const MAX_PRIVATE_KEY_BYTES = 1024 * 1024;
 const keyCache = new Map<string, Buffer>();
 /**
  * In-flight read dedup. Two concurrent connects against the same key file
@@ -112,6 +114,9 @@ async function loadPrivateKeyCached(absPath: string): Promise<Buffer> {
 
 async function loadPrivateKeyShared(absPath: string): Promise<Buffer> {
   const st = await stat(absPath);
+  if (!st.isFile() || st.size > MAX_PRIVATE_KEY_BYTES) {
+    throw new Error('Private key must be a regular file no larger than 1 MiB');
+  }
   const key = `${absPath}|${st.mtimeMs}|${st.size}`;
   const hit = keyCache.get(key);
   if (hit) {
@@ -128,7 +133,31 @@ async function loadPrivateKeyShared(absPath: string): Promise<Buffer> {
   if (pending) return pending;
 
   const readPromise = (async (): Promise<Buffer> => {
-    const buf = await readFile(absPath);
+    const handle = await open(
+      absPath,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    let buf: Buffer;
+    try {
+      const current = await handle.stat();
+      if (
+        !current.isFile() ||
+        current.dev !== st.dev ||
+        current.ino !== st.ino ||
+        current.size !== st.size
+      ) {
+        throw new Error('Private key changed while opening');
+      }
+      const bytes = Buffer.alloc(st.size + 1);
+      const { bytesRead } = await handle.read(bytes);
+      if (bytesRead !== st.size) {
+        bytes.fill(0);
+        throw new Error('Private key changed while reading');
+      }
+      buf = bytes.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
     keyCache.set(key, buf);
     while (keyCache.size > KEY_CACHE_MAX) {
       const oldest = keyCache.keys().next().value;

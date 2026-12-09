@@ -13,6 +13,8 @@ import { sshManager } from '../services/ssh-manager';
 import { storageRegistry } from '../services/storage/registry';
 import { sftpStorageProvider } from '../services/storage/sftp-storage-provider';
 
+import { transferQueue } from '../services/transfer-queue';
+
 const VALID_AUTH_TYPES = new Set(['password', 'key', 'key+passphrase']);
 /**
  * Cap on a single SSH_SEND_DATA payload. xterm typically emits a few bytes
@@ -81,6 +83,7 @@ export function registerSshHandlers(): void {
   });
 
   sshManager.onSessionDisconnect((sessionId) => {
+    transferQueue.cancelBySession(sessionId);
     // Mark first so any IPC call racing the unregister sees the closing state
     // and fails fast with a clear error instead of receiving a provider whose
     // SSH transport is already half-torn-down.
@@ -99,7 +102,8 @@ export function registerSshHandlers(): void {
     // Existing sessionId means this is a reconnect of an already-tracked
     // session, not a new one — only a genuinely new session counts against
     // the cap.
-    if (!sshManager.getSession(params.sessionId) && sshManager.sessionCount() >= MAX_SSH_SESSIONS) {
+    const existing = sshManager.getSession(params.sessionId);
+    if (!existing && sshManager.sessionCount() >= MAX_SSH_SESSIONS) {
       throw new LunaError(
         `Too many SSH sessions open (max ${MAX_SSH_SESSIONS}). Disconnect one and try again.`,
         ErrorCode.FORBIDDEN,
@@ -112,6 +116,10 @@ export function registerSshHandlers(): void {
     // connection is still in progress, the registry won't throw "No storage
     // provider registered". The subsequent list() call will either wait for the
     // connection or fail with a more descriptive SSH error.
+    if (existing) {
+      transferQueue.cancelBySession(params.sessionId);
+      sftpStorageProvider.closeSession(params.sessionId);
+    }
     storageRegistry.register(params.sessionId, sftpStorageProvider);
 
     const result = await sshManager.connect(

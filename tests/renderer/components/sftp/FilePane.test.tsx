@@ -73,6 +73,16 @@ describe('FilePane breadcrumbs', () => {
     expect(screen.getByLabelText('Navigate to /home/me/docs')).toBeInTheDocument();
   });
 
+  it('uses Windows separators for breadcrumbs and parent navigation', () => {
+    const home = String.raw`C:\Users\me`;
+    const projects = String.raw`C:\Users\me\projects`;
+    const nested = String.raw`C:\Users\me\projects\luna`;
+    render(<FilePane {...baseProps} rootPath={home} path={nested} entries={[]} />);
+    expect(screen.getByLabelText(`Navigate to ${nested}`)).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(screen.getByLabelText('Go up'));
+    expect(baseProps.onPathChange).toHaveBeenCalledWith(projects);
+  });
+
   it('marks only the active segment with aria-current="page"', () => {
     render(<FilePane {...baseProps} path="/home/me/docs" entries={[]} />);
     expect(screen.getByLabelText('Navigate to /home/me/docs')).toHaveAttribute(

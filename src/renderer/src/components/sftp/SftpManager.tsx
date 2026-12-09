@@ -13,6 +13,7 @@ import {
 } from '@/hooks/use-sftp';
 import { useSftpDnd } from '@/hooks/use-sftp-dnd';
 import { useStorageFileOperations } from '@/hooks/use-storage-file-operations';
+import { invalidEntryNameReason } from '@/lib/entry-names';
 import { Z } from '@/lib/z-layers';
 import { getApi } from '@/services/api';
 import { useConnectionStore } from '@/stores/connection-store';
@@ -483,6 +484,7 @@ export function SftpManager() {
         placeholder="New name"
         defaultValue={renameTarget?.name ?? ''}
         confirmLabel="Rename"
+        validate={invalidEntryNameReason}
         onConfirm={handleRenameConfirm}
         onCancel={() => setRenameTarget(null)}
       />
@@ -491,7 +493,7 @@ export function SftpManager() {
       <ConfirmDialog
         open={!!deleteTarget}
         title="Delete file?"
-        message={`"${deleteTarget?.name ?? ''}" will be permanently deleted${deleteTarget?.isDirectory ? ' along with all its contents' : ''}. This cannot be undone.`}
+        message={`"${deleteTarget?.path ?? ''}" on ${currentSession?.connectionName ?? 'the current connection'} will be permanently deleted${deleteTarget?.isDirectory ? ' along with all its contents' : ''}. This cannot be undone.`}
         confirmLabel="Delete"
         destructive
         onConfirm={handleDeleteConfirm}
@@ -504,6 +506,7 @@ export function SftpManager() {
         title="New folder"
         placeholder="Folder name"
         confirmLabel="Create"
+        validate={invalidEntryNameReason}
         onConfirm={handleMkdirConfirm}
         onCancel={() => setMkdirOpen(false)}
       />

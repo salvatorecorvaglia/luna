@@ -53,7 +53,7 @@ export function buildS3ClientConfig(
 export function prefixToEntry(bucket: string, fullPrefix: string, name: string): StorageEntry {
   return {
     name,
-    path: `/${bucket}/${fullPrefix.replace(/\/$/, '')}`,
+    path: `/${bucket}/${fullPrefix}`,
     size: 0,
     modifiedAt: 0,
     isDirectory: true,

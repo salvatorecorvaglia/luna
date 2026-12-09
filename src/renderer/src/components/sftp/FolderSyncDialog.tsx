@@ -1,3 +1,4 @@
+import { LIMITS } from '@shared/constants';
 import { toastArgs } from '@shared/error-messages';
 import type { FolderDiffResult } from '@shared/types/folder-sync';
 import { ArrowRightLeft, FolderSync, RefreshCw, X } from 'lucide-react';
@@ -5,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { DialogShell } from '@/components/common/DialogShell';
 import { Button, EmptyState, IconButton, Spinner } from '@/components/ui';
-import { enqueueTransfer } from '@/lib/transfers';
+import { type EnqueueTransferParams, enqueueTransferBatch } from '@/lib/transfers';
 import { Z } from '@/lib/z-layers';
 import { getApi } from '@/services/api';
 import { FolderSyncResults, type SyncChoice } from './FolderSyncResults';
@@ -76,20 +77,10 @@ export function FolderSyncDialog({
     setFailures([]);
     setComparisonError(null);
     try {
-      // List local files
-      const localFiles = await getApi().shell.readdir(localPath);
-      const localFormatted = localFiles
-        .filter((f) => !f.isDirectory)
-        .map((f) => ({ relativePath: f.name, size: f.size, mtime: f.modifiedAt }));
-
-      // List remote files
-      const remoteFiles = await getApi().storage.list({ sessionId, path: remotePath });
-
-      // Compare
       const res = await getApi().storage.compareDirectories({
         sessionId,
-        localEntries: localFormatted,
-        remoteEntries: remoteFiles,
+        localPath,
+        remotePath,
         direction,
       });
 
@@ -138,6 +129,35 @@ export function FolderSyncDialog({
     let enqueued = 0;
 
     try {
+      const fresh = await getApi().storage.compareDirectories({
+        sessionId,
+        localPath,
+        remotePath,
+        direction,
+      });
+      if (run !== executionId.current) return;
+      const currentItems = new Map(fresh.items.map((item) => [item.relativePath, item]));
+
+      const batch: EnqueueTransferParams[] = [];
+      const flush = async () => {
+        if (!batch.length || run !== executionId.current) return;
+        const outcomes = await enqueueTransferBatch(batch);
+        outcomes.forEach((outcome, index) => {
+          const relativePath = batch[index]!.fileName;
+          if (outcome.status === 'fulfilled') {
+            enqueued++;
+            accepted.add(relativePath);
+          } else {
+            failures.push({
+              relativePath,
+              message: String(outcome.reason?.message ?? outcome.reason),
+            });
+          }
+        });
+        batch.length = 0;
+        if (run === executionId.current) setQueued(new Set(accepted));
+      };
+
       for (const item of diffResult.items) {
         if (run !== executionId.current) return;
         if (accepted.has(item.relativePath)) continue;
@@ -146,13 +166,23 @@ export function FolderSyncDialog({
         if (!direction) continue;
 
         try {
+          const latest = currentItems.get(item.relativePath);
+          if (
+            !latest ||
+            latest.localSize !== item.localSize ||
+            latest.localMtime !== item.localMtime ||
+            latest.remoteSize !== item.remoteSize ||
+            latest.remoteMtime !== item.remoteMtime
+          ) {
+            throw new Error('File changed since the preview. Re-compare before queueing it.');
+          }
           const lPath = await getApi().shell.joinPath(localPath, item.relativePath);
           const rPath = remotePath.endsWith('/')
             ? `${remotePath}${item.relativePath}`
             : `${remotePath}/${item.relativePath}`;
 
           if (run !== executionId.current) return;
-          await enqueueTransfer({
+          batch.push({
             type: direction,
             sessionId,
             localPath: lPath,
@@ -160,9 +190,7 @@ export function FolderSyncDialog({
             fileName: item.relativePath,
             size: (direction === 'upload' ? item.localSize : item.remoteSize) ?? 0,
           });
-          enqueued++;
-          accepted.add(item.relativePath);
-          if (run === executionId.current) setQueued(new Set(accepted));
+          if (batch.length >= LIMITS.MAX_TRANSFER_BATCH) await flush();
         } catch (err) {
           failures.push({
             relativePath: item.relativePath,
@@ -172,6 +200,9 @@ export function FolderSyncDialog({
       }
 
       if (run !== executionId.current) return;
+      await flush();
+      if (run !== executionId.current) return;
+      setQueued(accepted);
       setFailures(failures.map((file) => `${file.relativePath}: ${file.message}`));
       if (failures.length === 0) {
         toast.success(`Enqueued ${enqueued} differential sync transfer(s)`);
@@ -189,6 +220,12 @@ export function FolderSyncDialog({
             .join('\n'),
           duration: 10000,
         });
+      }
+    } catch (error) {
+      if (run === executionId.current) {
+        setComparisonError(error instanceof Error ? error.message : String(error));
+        setDiffResult(null);
+        toast.error(...toastArgs(error, 'Could not verify the folder comparison'));
       }
     } finally {
       executing.current = false;

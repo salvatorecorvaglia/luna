@@ -89,7 +89,7 @@ export async function launchApp(
       `--user-data-dir=${userDataDir}`,
       // CI containers have no sandbox support; the app's own dev script
       // passes the same flag.
-      '--no-sandbox',
+      ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
       ...PLATFORM_ARGS,
     ],
     // Inherit the developer's environment, minus the two variables that would

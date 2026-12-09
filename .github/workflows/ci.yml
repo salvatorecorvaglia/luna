@@ -38,7 +38,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 22.22.2
           cache: pnpm
 
       - name: Install dependencies
@@ -73,7 +73,7 @@ jobs:
       - name: Setup Node.js 22
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 22.22.2
           cache: pnpm
 
       - name: Install dependencies
@@ -109,7 +109,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 22.22.2
           cache: pnpm
 
       - name: Install dependencies
@@ -199,7 +199,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 22.22.2
           cache: pnpm
 
       - name: Install dependencies
@@ -341,6 +341,23 @@ jobs:
             const app = process.platform === "darwin" ? path.join(base, fs.readdirSync(base).find(name => name.endsWith(".app"))) : base;
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `path=${path.resolve(app)}\n`);
           '
+      - name: Smoke-test packaged app and IPC
+        shell: bash
+        env:
+          PACKAGED_APP_DIR: ${{ steps.unpacked-app.outputs.path }}
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              LUNA_E2E_EXECUTABLE="$PACKAGED_APP_DIR/luna" xvfb-run --auto-servernum pnpm exec playwright test tests/e2e/smoke.spec.ts --grep 'application boot|IPC contract'
+              ;;
+            macOS)
+              LUNA_E2E_EXECUTABLE="$PACKAGED_APP_DIR/Contents/MacOS/Luna" pnpm exec playwright test tests/e2e/smoke.spec.ts --grep 'application boot|IPC contract'
+              ;;
+            Windows)
+              LUNA_E2E_EXECUTABLE="$PACKAGED_APP_DIR/Luna.exe" pnpm exec playwright test tests/e2e/smoke.spec.ts --grep 'application boot|IPC contract'
+              ;;
+          esac
+
       - name: Build native installers without publishing
         shell: bash
         env:

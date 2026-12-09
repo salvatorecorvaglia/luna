@@ -88,16 +88,20 @@ function normalizeDir(path: string): string {
  * written by an older build. Rather than render nothing, fall back to absolute
  * crumbs so the user can at least see where they are.
  */
-function splitBreadcrumbs(path: string, rootPath: string): { name: string; path: string }[] {
+function splitBreadcrumbs(
+  path: string,
+  rootPath: string,
+  separator: string,
+): { name: string; path: string }[] {
   const root = normalizeDir(rootPath);
   const current = normalizeDir(path);
-  const inRoot = current === root || current.startsWith(root + '/');
+  const inRoot = current === root || current.startsWith(root + separator);
   const base = inRoot ? root : '';
 
   const crumbs: { name: string; path: string }[] = [];
   let acc = base;
-  for (const part of current.slice(base.length).split('/').filter(Boolean)) {
-    acc = `${acc}/${part}`;
+  for (const part of current.slice(base.length).split(separator).filter(Boolean)) {
+    acc = `${acc}${separator}${part}`;
     crumbs.push({ name: part, path: acc });
   }
 
@@ -143,7 +147,11 @@ export function FilePane({
   // permissions column to show. Local panes rendered an 84px column of em
   // dashes before this narrowed.
   const showPermissions = side === 'remote' && remoteKind !== 's3';
-  const breadcrumbs = useMemo(() => splitBreadcrumbs(path, rootPath), [path, rootPath]);
+  const separator = side === 'local' && rootPath.includes('\\') ? '\\' : '/';
+  const breadcrumbs = useMemo(
+    () => splitBreadcrumbs(path, rootPath, separator),
+    [path, rootPath, separator],
+  );
   const atRoot = normalizeDir(path) === normalizeDir(rootPath);
   // Derived from `rootPath`, not `side`: a pane rooted at `/` really is showing
   // the root directory. The only non-`/` root in the app is the local pane's
@@ -192,14 +200,19 @@ export function FilePane({
   }, [entries, showHidden, deferredFilterQuery]);
 
   const navigateUp = useCallback(() => {
-    const parent = path.split('/').slice(0, -1).join('/') || '/';
+    const parent =
+      path
+        .replace(/[\\/]+$/, '')
+        .split(separator)
+        .slice(0, -1)
+        .join(separator) || '/';
     // Never step above the pane's root. The button is disabled at the root, so
     // this is the guard for a path that arrived from outside it.
     const root = normalizeDir(rootPath);
     const next = normalizeDir(parent);
-    const withinRoot = root === '' || next === root || next.startsWith(root + '/');
+    const withinRoot = root === '' || next === root || next.startsWith(root + separator);
     onPathChange(withinRoot ? parent : rootPath);
-  }, [path, rootPath, onPathChange]);
+  }, [path, rootPath, separator, onPathChange]);
 
   const handleOpen = useCallback(
     (entry: FileEntry) => {
@@ -456,6 +469,7 @@ export function FilePane({
           <FilePaneSkeleton showPermissions={showPermissions} />
         ) : (
           <FileList
+            listLabel={`${title} file list`}
             entries={visibleEntries}
             selection={selection}
             onSelect={onSelect}

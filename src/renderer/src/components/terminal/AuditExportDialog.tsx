@@ -55,29 +55,15 @@ export function AuditExportDialog({
     setExporting(true);
 
     try {
-      const ext = format === 'html' ? 'html' : format === 'json' ? 'json' : 'txt';
-      const defaultName = `audit-${sessionTitle.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Date.now()}.${ext}`;
-
-      const savePath = await getApi().shell.saveFileDialog({
-        defaultPath: defaultName,
-        filters: [{ name: `${format.toUpperCase()} Log File`, extensions: [ext] }],
-        content: '',
-      });
-
-      if (!savePath) {
-        setExporting(false);
-        return;
-      }
-
-      await getApi().shell.exportAuditLog({
+      const result = await getApi().shell.exportAuditLog({
         sessionId,
         sessionTitle,
         bufferText,
         format,
-        destinationPath: savePath,
       });
 
-      toast.success(`Exported audit trail to ${savePath}`);
+      if (!result) return;
+      toast.success(`Exported audit trail to ${result.path}`);
       onClose();
     } catch (err) {
       toast.error(...toastArgs(err, 'Audit export failed'));

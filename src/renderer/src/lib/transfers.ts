@@ -1,3 +1,4 @@
+import type { StorageBatchEntry } from '@shared/types/storage-provider';
 import type { TransferType } from '@shared/types/transfer';
 import { getApi } from '@/services/api';
 import { useTransferStore } from '@/stores/transfer-store';
@@ -23,7 +24,10 @@ export interface EnqueueTransferParams {
  */
 const pendingRequests = new Map<string, Promise<string>>();
 
-export async function enqueueTransfer(params: EnqueueTransferParams): Promise<string> {
+export async function enqueueTransfer(
+  params: EnqueueTransferParams,
+  submit = ({ type, ...request }: StorageBatchEntry) => getApi().storage[type](request),
+): Promise<string> {
   const { type, sessionId, localPath, remotePath, fileName, size } = params;
   const existing = Array.from(useTransferStore.getState().transfers.values()).find(
     (item) =>
@@ -49,7 +53,8 @@ export async function enqueueTransfer(params: EnqueueTransferParams): Promise<st
   });
   const request = (async () => {
     try {
-      const acceptedId = await getApi().storage[type]({
+      const acceptedId = await submit({
+        type,
         transferId,
         sessionId,
         localPath,
@@ -71,4 +76,35 @@ export async function enqueueTransfer(params: EnqueueTransferParams): Promise<st
   } finally {
     pendingRequests.delete(transferId);
   }
+}
+
+export async function enqueueTransferBatch(items: EnqueueTransferParams[]) {
+  const submitted: StorageBatchEntry[] = [];
+  const replies: { resolve: (id: string) => void; reject: (error: unknown) => void }[] = [];
+  const pending = Promise.allSettled(
+    items.map((item) =>
+      enqueueTransfer(
+        item,
+        (entry) =>
+          new Promise((resolve, reject) => {
+            submitted.push(entry);
+            replies.push({ resolve, reject });
+          }),
+      ),
+    ),
+  );
+  if (submitted.length > 0) {
+    try {
+      const results = await getApi().storage.enqueueBatch(submitted);
+      if (results.length !== replies.length) throw new Error('Invalid transfer batch response');
+      replies.forEach(({ resolve, reject }, index) => {
+        const result = results[index]!;
+        if ('id' in result) resolve(result.id);
+        else reject(new Error(result.error));
+      });
+    } catch (error) {
+      for (const reply of replies) reply.reject(error);
+    }
+  }
+  return pending;
 }

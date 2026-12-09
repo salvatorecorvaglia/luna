@@ -29,6 +29,7 @@ export interface S3State {
   accessKeyId: string;
   secretAccessKey: string;
   sessionToken: string;
+  clearSessionToken?: boolean;
   showSecretKey: boolean;
 }
 
@@ -255,7 +256,13 @@ export function useConnectionFormState(
 
   const clearSecrets = useCallback(() => {
     setSftp((prev) => ({ ...prev, password: '', passphrase: '' }));
-    setS3((prev) => ({ ...prev, accessKeyId: '', secretAccessKey: '', sessionToken: '' }));
+    setS3((prev) => ({
+      ...prev,
+      accessKeyId: '',
+      secretAccessKey: '',
+      sessionToken: '',
+      clearSessionToken: false,
+    }));
   }, []);
 
   // Per-field validation (no list walks) — recomputed on the cheap inputs.

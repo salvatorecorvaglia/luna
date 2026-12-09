@@ -67,15 +67,6 @@
 
 ## Getting Started 🚀
 
-### Prerequisites
-
--   **Node.js:** `>= 22.0.0`
--   **pnpm:** `>= 11.6.0` (Workspace support enabled)
--   **Compiler Tools (for native node-pty compilation):**
-    -   **macOS:** Xcode Command Line Tools (`xcode-select --install`)
-    -   **Windows:** Visual Studio Build Tools / desktop development packages
-    -   **Linux:** `build-essential`, `python3`, `libsecret-1-dev` (for secure credentials)
-
 ### Installation
 
 1.  Clone the repository:

@@ -25,7 +25,7 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-const DIFF_RESULT = {
+const DIFF_RESULT: import('@shared/types/folder-sync').FolderDiffResult = {
   items: [
     {
       relativePath: 'a.txt',
@@ -71,8 +71,13 @@ describe('FolderSyncDialog', () => {
     (api.storage.compareDirectories as ReturnType<typeof vi.fn>).mockResolvedValue(DIFF_RESULT);
     renderDialog();
     await screen.findByText('a.txt');
-    expect(api.shell.readdir).toHaveBeenCalledWith('/local/dir');
-    expect(api.storage.list).toHaveBeenCalledWith({ sessionId: 's1', path: '/remote/dir' });
+    expect(api.storage.compareDirectories).toHaveBeenCalledWith(
+      expect.objectContaining({
+        localPath: '/local/dir',
+        remotePath: '/remote/dir',
+        sessionId: 's1',
+      }),
+    );
     expect(screen.getByText('Upload')).toBeInTheDocument();
   });
 
@@ -113,6 +118,18 @@ describe('FolderSyncDialog', () => {
       ),
     );
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not queue a destination that changed after preview', async () => {
+    api.storage.compareDirectories.mockResolvedValueOnce(DIFF_RESULT).mockResolvedValueOnce({
+      ...DIFF_RESULT,
+      items: [{ ...DIFF_RESULT.items[0]!, remoteSize: 99 }],
+    });
+    renderDialog();
+    await screen.findByText('a.txt');
+    fireEvent.click(screen.getByRole('button', { name: /Execute Sync/ }));
+    await screen.findByText(/File changed since the preview/);
+    expect(api.storage.upload).not.toHaveBeenCalled();
   });
 
   it('closes on Escape', () => {
@@ -214,7 +231,7 @@ describe('sync decisions and execution', () => {
   const conflict = (path: string) => ({
     ...DIFF_RESULT.items[0]!,
     relativePath: path,
-    recommendedAction: 'conflict',
+    recommendedAction: 'conflict' as const,
   });
   it('blocks execution until every conflict is explicitly resolved, including skip', async () => {
     const { onClose } = show([conflict('one.txt'), conflict('two.txt')]);
@@ -298,9 +315,9 @@ describe('sync decisions and execution', () => {
     await vi.waitFor(() => expect(api.shell.joinPath).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Stop queueing' }));
     await act(async () => finishJoin('/local/dir/two.txt'));
-    expect(api.storage.upload).toHaveBeenCalledTimes(1);
+    expect(api.storage.enqueueBatch).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(useTransferStore.getState().transfers.size).toBe(1);
+    expect(useTransferStore.getState().transfers.size).toBe(0);
   });
   it('reports a comparison failure instead of claiming the directories are empty', async () => {
     api.storage.compareDirectories.mockRejectedValueOnce(new Error('session closed'));

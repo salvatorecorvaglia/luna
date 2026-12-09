@@ -15,7 +15,7 @@ export type StepCallback = (transferred: number, chunk: number, total: number) =
 export interface StorageProvider {
   readonly kind: StorageProviderKind;
 
-  list(sessionId: string, path: string): Promise<StorageEntry[]>;
+  list(sessionId: string, path: string, requireComplete?: boolean): Promise<StorageEntry[]>;
   stat(sessionId: string, path: string): Promise<StorageStatResult>;
   mkdir(sessionId: string, path: string): Promise<void>;
   rename(sessionId: string, oldPath: string, newPath: string): Promise<void>;

@@ -3,5 +3,4 @@ export interface AuditExportOptions {
   sessionTitle: string;
   bufferText: string;
   format: 'json' | 'html' | 'txt';
-  destinationPath: string;
 }

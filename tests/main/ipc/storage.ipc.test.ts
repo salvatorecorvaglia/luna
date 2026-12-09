@@ -134,6 +134,23 @@ describe('storage IPC — transfers', () => {
     expect(out).toBe('t1');
   });
 
+  it('accepts valid items and reports rejected items in batch order', async () => {
+    const { transferQueue } = await import('../../../src/main/services/transfer-queue');
+    vi.mocked(transferQueue.enqueue).mockResolvedValueOnce('accepted');
+    const entry = {
+      type: 'upload',
+      transferId: '00000000-0000-4000-8000-000000000001',
+      sessionId: 's1',
+      remotePath: '/srv/a.txt',
+      localPath: sandboxFile,
+    };
+    const result = await handlers.get(IPC.STORAGE_ENQUEUE_BATCH)!({}, [
+      entry,
+      { ...entry, transferId: 'invalid' },
+    ]);
+    expect(result).toEqual([{ id: 'accepted' }, { error: 'transferId must be a UUID v4' }]);
+  });
+
   it('download refuses path outside home', async () => {
     await expect(
       handlers.get(IPC.STORAGE_DOWNLOAD)!(
@@ -177,7 +194,7 @@ describe('storage.ipc compare-directories metering', () => {
     });
     const compare = handlers.get(IPC.STORAGE_COMPARE_DIRECTORIES)!;
     await expect(
-      compare({}, { sessionId: 'junk', localEntries: [], remoteEntries: [] }),
+      compare({}, { sessionId: 'junk', localPath: '/local', remotePath: '/remote' }),
     ).rejects.toThrow(/No storage provider/);
   });
 

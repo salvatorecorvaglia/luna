@@ -47,6 +47,7 @@ interface FileListProps {
    */
   onSelectAll?: (names: string[]) => void;
   emptyMessage?: string;
+  listLabel?: string;
   remoteKind?: 'sftp' | 's3';
 }
 
@@ -138,6 +139,7 @@ export function FileList({
   showPermissions = false,
   onSelectAll,
   emptyMessage = 'This directory is empty',
+  listLabel = 'File list',
   remoteKind,
 }: FileListProps) {
   // Opt out of React Compiler memoization for the whole component because
@@ -233,7 +235,7 @@ export function FileList({
           onClick: () => onCopyPath(entry),
         });
       }
-      if (onRename) {
+      if (onRename && !(remoteKind === 's3' && entry.isDirectory)) {
         items.push({
           label: 'Rename',
           icon: <Pencil className="size-3.5" />,
@@ -263,18 +265,24 @@ export function FileList({
     ],
   );
 
+  const selectionKey = useCallback(
+    (entry: FileEntry) =>
+      remoteKind === 's3' && entry.isDirectory ? `${entry.name}/` : entry.name,
+    [remoteKind],
+  );
+
   const handleSelect = useCallback(
     (index: number, ctrlKey: boolean, shiftKey: boolean) => {
       if (index < 0 || index >= sorted.length) return;
       // Non-null: bounds checked above.
       const entry = sorted[index]!;
-      const name = entry.name;
+      const name = selectionKey(entry);
       let newSelection: Set<string>;
 
       if (shiftKey && anchorIndex !== -1) {
         const start = Math.min(anchorIndex, index);
         const end = Math.max(anchorIndex, index);
-        const rangeNames = sorted.slice(start, end + 1).map((e) => e.name);
+        const rangeNames = sorted.slice(start, end + 1).map(selectionKey);
 
         if (ctrlKey) {
           newSelection = new Set(selection);
@@ -302,7 +310,7 @@ export function FileList({
 
       onSelect(newSelection);
     },
-    [sorted, selection, anchorIndex, onSelect],
+    [sorted, selection, anchorIndex, onSelect, selectionKey],
   );
 
   const handleListKeyDown = useCallback(
@@ -373,7 +381,7 @@ export function FileList({
             // selection from the *raw* entry list, so with a filter active (or
             // dotfiles hidden) Cmd+A selected rows the user could not see — and
             // the next Delete acted on them.
-            onSelectAll?.(sorted.map((entry) => entry.name));
+            onSelectAll?.(sorted.map(selectionKey));
           }
           break;
         }
@@ -386,7 +394,7 @@ export function FileList({
         }
       }
     },
-    [sorted, focusedIndex, handleSelect, onOpen, onDelete, onSelectAll, virtualizer],
+    [sorted, focusedIndex, handleSelect, onOpen, onDelete, onSelectAll, virtualizer, selectionKey],
   );
 
   /**
@@ -407,39 +415,15 @@ export function FileList({
   }
 
   return (
-    <div
-      ref={listboxRef}
-      className="flex h-full flex-col overflow-hidden outline-none"
-      tabIndex={0}
-      onKeyDown={handleListKeyDown}
-      role="listbox"
-      aria-label="File list"
-      aria-multiselectable="true"
-      // Only point at a row that is actually mounted. Rows are virtualised, so
-      // a focused index scrolled outside the window has no element and the
-      // reference dangled. handleListKeyDown calls scrollToIndex before moving
-      // focus, so in practice the row is present — this is the guard for the
-      // frame where it is not.
-      aria-activedescendant={
-        focusedIndex >= 0 && virtualizer.getVirtualItems().some((v) => v.index === focusedIndex)
-          ? `${rowIdPrefix}-row-${focusedIndex}`
-          : undefined
-      }
-    >
-      {/* Header — semantic columnheaders so the file table is announced
-          correctly by assistive tech. */}
-
-      {/* biome-ignore lint/a11y/useFocusableInteractive: header row of the file grid; its sortable cells are real buttons */}
+    <div className="flex h-full flex-col overflow-hidden">
       <div
-        role="row"
+        role="group"
+        aria-label={`Sort ${listLabel.toLowerCase()}`}
         className="flex items-center border-b border-border/60 bg-muted/20 text-2xs font-medium text-muted-foreground no-select"
       >
         <button
           type="button"
-          role="columnheader"
-          aria-sort={
-            sortField === 'name' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
-          }
+          aria-pressed={sortField === 'name'}
           onClick={() => handleSort('name')}
           className="flex flex-1 items-center gap-1 px-3 py-1.5 hover:text-foreground cursor-pointer"
         >
@@ -448,28 +432,17 @@ export function FileList({
 
         <button
           type="button"
-          role="columnheader"
-          aria-sort={
-            sortField === 'size' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
-          }
+          aria-pressed={sortField === 'size'}
           onClick={() => handleSort('size')}
           className="flex w-20 items-center justify-end gap-1 px-2 py-1.5 hover:text-foreground cursor-pointer"
         >
           Size <SortIcon field="size" sortField={sortField} sortDir={sortDir} />
         </button>
-        {showPermissions && (
-          // biome-ignore lint/a11y/useFocusableInteractive: non-sortable column label, nothing to activate
-          <div role="columnheader" className="w-[84px] px-2 py-1.5 text-right">
-            Perms
-          </div>
-        )}
+        {showPermissions && <div className="w-[84px] px-2 py-1.5 text-right">Perms</div>}
 
         <button
           type="button"
-          role="columnheader"
-          aria-sort={
-            sortField === 'modifiedAt' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
-          }
+          aria-pressed={sortField === 'modifiedAt'}
           onClick={() => handleSort('modifiedAt')}
           className="flex w-36 items-center justify-end gap-1 px-3 py-1.5 hover:text-foreground cursor-pointer"
         >
@@ -477,8 +450,28 @@ export function FileList({
         </button>
       </div>
 
-      {/* Virtualized file rows */}
-      <div ref={parentRef} className="flex-1 overflow-y-auto">
+      <div
+        ref={(node) => {
+          listboxRef.current = node;
+          parentRef.current = node;
+        }}
+        className="flex-1 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        tabIndex={0}
+        onKeyDown={handleListKeyDown}
+        role="listbox"
+        aria-label={listLabel}
+        aria-multiselectable="true"
+        // Only point at a row that is actually mounted. Rows are virtualised, so
+        // a focused index scrolled outside the window has no element and the
+        // reference dangled. handleListKeyDown calls scrollToIndex before moving
+        // focus, so in practice the row is present — this is the guard for the
+        // frame where it is not.
+        aria-activedescendant={
+          focusedIndex >= 0 && virtualizer.getVirtualItems().some((v) => v.index === focusedIndex)
+            ? `${rowIdPrefix}-row-${focusedIndex}`
+            : undefined
+        }
+      >
         <div
           style={{
             height: `${virtualizer.getTotalSize()}px`,
@@ -509,10 +502,10 @@ export function FileList({
                   width: '100%',
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
-                aria-selected={selection.has(entry.name)}
+                aria-selected={selection.has(selectionKey(entry))}
                 className={cn(
                   'group flex items-center text-xs cursor-pointer border-b border-transparent outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                  selection.has(entry.name)
+                  selection.has(selectionKey(entry))
                     ? 'bg-accent/80 border-b-border/30'
                     : 'hover:bg-accent/30',
                   focusedIndex === virtualRow.index && 'ring-1 ring-inset ring-ring/50',

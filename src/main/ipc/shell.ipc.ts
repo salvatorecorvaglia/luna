@@ -1,11 +1,10 @@
 import { constants as fsConstants } from 'node:fs';
-import { access, lstat, open, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { access, lstat, open, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { BINARY_PREVIEW_EXTENSIONS, IPC, LIMITS } from '@shared/constants';
 import { ErrorCode, LunaError } from '@shared/errors';
 import type { AuditExportOptions } from '@shared/types/session-audit';
-import type { LocalFileEntry } from '@shared/types/sftp';
 import { dialog } from 'electron';
 import { registerHandler } from '../lib/ipc-handler';
 import {
@@ -16,99 +15,15 @@ import {
   assertValidPath,
   expandAndConfineToHome,
   expandAndValidatePrivateKeyPath,
-  isInsideDir,
 } from '../lib/validate';
 import { cliReferenceService } from '../services/cli-reference-service';
 import { sessionAuditService } from '../services/session-audit-service';
 import { atomicWriteText } from '../services/storage/atomic-write';
+import { listLocalDirectory } from '../services/storage/local-directory';
 
 export function registerShellHandlers(): void {
   registerHandler(IPC.SHELL_READDIR, async (_event, dirPath: string) => {
-    assertValidPath(dirPath, 'dirPath');
-    if (!isAbsolute(dirPath)) {
-      throw new LunaError('dirPath must be absolute', ErrorCode.VALIDATION_ERROR);
-    }
-    const normalized = resolve(dirPath);
-    // Defense-in-depth — restrict directory listing to the user's home subtree.
-    // Use path.relative-based check so look-alike names like `/home/user-other`
-    // can't slip past a naive `startsWith(home + '/')` prefix match.
-    const home = homedir();
-    // Check both the requested path and its real target. The string check
-    // alone let a symlinked directory inside home (~/x -> /etc) list /etc.
-    const denied = (): LunaError =>
-      new LunaError(
-        'Access denied: directory listing is restricted to the home directory',
-        ErrorCode.FORBIDDEN,
-      );
-    if (!isInsideDir(normalized, home)) throw denied();
-    const realDir = await realpath(normalized);
-    if (!isInsideDir(realDir, await realpath(home).catch(() => home))) throw denied();
-    const entries = await readdir(realDir, { withFileTypes: true });
-    const results: LocalFileEntry[] = [];
-
-    // Batch limit to prevent OS file descriptor exhaustion. Iterate with an
-    // index rather than materialising a `chunks` array first — that copied
-    // every entry into a second structure before doing any work, which on a
-    // large directory doubled peak memory for no benefit.
-    const BATCH = 50;
-    for (let start = 0; start < entries.length; start += BATCH) {
-      const chunk = entries.slice(start, start + BATCH);
-      const chunkResults = await Promise.all(
-        chunk.map(async (entry) => {
-          const fullPath = join(normalized, entry.name);
-          try {
-            // Use lstat for symlinks so we don't disclose metadata of files outside
-            // the home jail via symlink targets. For symlinks we also stat()
-            // to determine whether the target is a directory (used for navigation),
-            // but only when the target resolves *within* the home subtree.
-            const ls = await lstat(fullPath);
-            let targetIsDirectory = ls.isDirectory();
-            let size = ls.size;
-            let mtimeMs = ls.mtimeMs;
-            if (ls.isSymbolicLink()) {
-              try {
-                const target = await stat(fullPath);
-                // realpath dereferences symlinks; resolve() only canonicalises the
-                // path string, so a symlink targeting /etc would slip past the
-                // home-jail check.
-                const targetPath = await realpath(fullPath);
-                const stillUnderHome = isInsideDir(targetPath, home);
-                if (stillUnderHome) {
-                  targetIsDirectory = target.isDirectory();
-                  size = target.size;
-                  mtimeMs = target.mtimeMs;
-                } else {
-                  targetIsDirectory = false;
-                }
-              } catch {
-                // Broken symlink: keep lstat values, treat as non-directory.
-                targetIsDirectory = false;
-              }
-            }
-            return {
-              name: entry.name,
-              path: fullPath,
-              size,
-              modifiedAt: Math.floor(mtimeMs / 1000),
-              isDirectory: targetIsDirectory,
-              isSymlink: entry.isSymbolicLink(),
-            };
-          } catch {
-            // Skip files we can't stat (permission errors, broken symlinks)
-            return null;
-          }
-        }),
-      );
-      for (const res of chunkResults) {
-        if (res) results.push(res);
-      }
-    }
-
-    return results.sort((a, b) => {
-      // Directories first, then alphabetical
-      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
+    return listLocalDirectory(dirPath);
   });
 
   registerHandler(IPC.SHELL_HOME_DIR, () => {
@@ -228,7 +143,10 @@ export function registerShellHandlers(): void {
     // as 0. The realpath-based jail check above still applies there; only the
     // protection against a swap *between* check and open is missing (and
     // creating symlinks on Windows needs elevated rights or Developer Mode).
-    const fh = await open(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    const fh = await open(
+      target,
+      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+    );
     try {
       const s = await fh.stat();
       if (!s.isFile()) {
@@ -264,7 +182,7 @@ export function registerShellHandlers(): void {
       const expanded = await expandAndConfineToHome(filePath, 'filePath');
       const target = await assertSafeRealAbsolutePath(expanded, 'filePath');
 
-      await atomicWriteText(target, content);
+      await atomicWriteText(target, content, true);
     },
   );
 
@@ -299,23 +217,22 @@ export function registerShellHandlers(): void {
     if (typeof options.bufferText !== 'string') {
       throw new LunaError('bufferText must be a string', ErrorCode.VALIDATION_ERROR);
     }
-    // Same 50MB ceiling as SHELL_WRITE_FILE — keeps every local-write handler
-    // bounded the same way.
-    const MAX_BUFFER_BYTES = LIMITS.MAX_LOCAL_FILE_BYTES;
-    if (Buffer.byteLength(options.bufferText, 'utf-8') > MAX_BUFFER_BYTES) {
-      throw new LunaError('bufferText exceeds maximum size of 50MB', ErrorCode.VALIDATION_ERROR);
-    }
     if (options.format !== 'json' && options.format !== 'html' && options.format !== 'txt') {
       throw new LunaError('format must be one of json, html, txt', ErrorCode.VALIDATION_ERROR);
     }
-    // destinationPath is renderer-supplied; every other local-write handler in
-    // this file confines its target to the home directory with symlink-safe
-    // resolution — this one previously didn't, which let any caller of this
-    // channel write to an arbitrary absolute path.
-    const destinationPath = await assertSafeRealAbsolutePath(
-      options.destinationPath,
-      'destinationPath',
-    );
-    return sessionAuditService.exportAuditLog({ ...options, destinationPath });
+    const content = sessionAuditService.formatAuditLog(options);
+    const { sessionTitle, format } = options;
+    const name = sessionTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '-')
+      .slice(0, 100);
+    const result = await dialog.showSaveDialog({
+      defaultPath: `audit-${name}-${Date.now()}.${format}`,
+      filters: [{ name: `${format.toUpperCase()} Log File`, extensions: [format] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+
+    await atomicWriteText(result.filePath, content);
+    return { success: true, path: result.filePath };
   });
 }

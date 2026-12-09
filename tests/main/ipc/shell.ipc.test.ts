@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { homedir, platform } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir, platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IPC } from '@shared/constants';
+import { dialog } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const isWindows = platform() === 'win32';
@@ -268,60 +269,46 @@ describe('shell IPC — exportAuditLog', () => {
   };
 
   beforeEach(async () => {
-    workdir = await mkdtemp(join(homedir(), '.luna-test-audit-'));
+    workdir = await mkdtemp(join(tmpdir(), 'luna-test-audit-'));
+    vi.mocked(dialog.showSaveDialog).mockReset();
   });
 
   afterEach(async () => {
     await rm(workdir, { recursive: true, force: true });
   });
 
-  it('writes the export to a destination inside the home directory', async () => {
-    const destinationPath = join(workdir, 'audit.txt');
-    const result = (await handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!(
-      {},
-      { ...baseOptions, destinationPath },
-    )) as { success: boolean; path: string };
-    expect(result.success).toBe(true);
-    const written = (await handlers.get(IPC.SHELL_READ_FILE)!({}, destinationPath)) as {
-      content: string;
-    };
-    expect(written.content).toContain('hello world');
+  it('replaces an existing file at the native dialog destination', async () => {
+    const filePath = join(workdir, 'audit.txt');
+    await writeFile(filePath, 'old content');
+    vi.mocked(dialog.showSaveDialog).mockResolvedValue({ canceled: false, filePath });
+    const result = await handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!({}, baseOptions);
+    expect(result).toEqual({ success: true, path: filePath });
+    expect(await readFile(filePath, 'utf8')).toContain('hello world');
   });
 
-  it('rejects a destinationPath outside the home directory', async () => {
+  it('returns null when the user cancels the native dialog', async () => {
+    vi.mocked(dialog.showSaveDialog).mockResolvedValue({ canceled: true, filePath: '' });
+    await expect(handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!({}, baseOptions)).resolves.toBeNull();
+  });
+
+  it('preserves an existing file when export validation fails', async () => {
+    const filePath = join(workdir, 'audit.txt');
+    await writeFile(filePath, 'keep this');
+    vi.mocked(dialog.showSaveDialog).mockResolvedValue({ canceled: false, filePath });
     await expect(
       handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!(
         {},
-        { ...baseOptions, destinationPath: '/tmp/luna-audit-escape.txt' },
-      ),
-    ).rejects.toThrow(/home directory/);
-  });
-
-  it('rejects a symlinked destinationPath that resolves outside the home directory', async () => {
-    const link = join(workdir, 'escape-audit.txt');
-    await symlink('/tmp/luna-audit-escape-target.txt', link);
-    await expect(
-      handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!({}, { ...baseOptions, destinationPath: link }),
-    ).rejects.toThrow(/home directory/);
-  });
-
-  it('rejects a sessionTitle over the length cap', async () => {
-    const destinationPath = join(workdir, 'audit-title.txt');
-    await expect(
-      handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!(
-        {},
-        { ...baseOptions, sessionTitle: 'x'.repeat(513), destinationPath },
+        { ...baseOptions, sessionTitle: 'x'.repeat(513) },
       ),
     ).rejects.toThrow(/sessionTitle/);
+    expect(dialog.showSaveDialog).not.toHaveBeenCalled();
+    expect(await readFile(filePath, 'utf8')).toBe('keep this');
   });
 
-  it('rejects an unrecognized format', async () => {
-    const destinationPath = join(workdir, 'audit-format.txt');
+  it('rejects an unrecognized format before asking for a destination', async () => {
     await expect(
-      handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!(
-        {},
-        { ...baseOptions, format: 'evil', destinationPath },
-      ),
+      handlers.get(IPC.SHELL_EXPORT_AUDIT_LOG)!({}, { ...baseOptions, format: 'evil' }),
     ).rejects.toThrow(/format/);
+    expect(dialog.showSaveDialog).not.toHaveBeenCalled();
   });
 });

@@ -38,6 +38,10 @@ function reachIn() {
 
 /** Minimal fake shaped like the SFTPWrapper surface publishUploadedFile uses. */
 interface FakeSftp {
+  lstat?: (
+    path: string,
+    callback: (error: Error | null, attrs: { isFile(): boolean }) => void,
+  ) => void;
   ext_openssh_rename: (src: string, dest: string, cb: (err?: Error) => void) => void;
   rename: (src: string, dest: string, cb: (err?: Error) => void) => void;
   unlink: (path: string, cb: (err?: Error) => void) => void;
@@ -123,9 +127,10 @@ describe('SftpManager.publishUploadedFile', () => {
       }
       cb(err(`unexpected rename(${src}, ${dest})`));
     });
+    const lstat = vi.fn((_path, cb) => cb(null, { isFile: () => true }));
     const unlink = vi.fn((_p, cb) => cb());
 
-    await publish({ ext_openssh_rename: extRename, rename, unlink }, '/a/f.tmp', '/a/f.txt');
+    await publish({ ext_openssh_rename: extRename, rename, unlink, lstat }, '/a/f.tmp', '/a/f.txt');
 
     expect(calls).toEqual([
       'publish-attempt-1-fails',
@@ -138,6 +143,7 @@ describe('SftpManager.publishUploadedFile', () => {
 
   it('rejects with the original rename error and touches nothing else if there is no existing file to back up', async () => {
     const extRename = vi.fn((_s, _d, cb) => cb(err('OP_UNSUPPORTED')));
+    const lstat = vi.fn((_path, cb) => cb(err('ENOENT')));
     const unlink = vi.fn();
     const rename = vi.fn((src: string, _dest: string, cb: (e?: Error) => void) => {
       // First call: publish attempt fails (some non-"already exists" reason).
@@ -147,7 +153,7 @@ describe('SftpManager.publishUploadedFile', () => {
     });
 
     await expect(
-      publish({ ext_openssh_rename: extRename, rename, unlink }, '/a/f.tmp', '/a/f.txt'),
+      publish({ ext_openssh_rename: extRename, rename, unlink, lstat }, '/a/f.tmp', '/a/f.txt'),
     ).rejects.toThrow('permission denied');
     expect(unlink).not.toHaveBeenCalled();
   });
@@ -180,10 +186,11 @@ describe('SftpManager.publishUploadedFile', () => {
       }
       cb(err(`unexpected rename(${src}, ${dest})`));
     });
+    const lstat = vi.fn((_path, cb) => cb(null, { isFile: () => true }));
     const unlink = vi.fn();
 
     await expect(
-      publish({ ext_openssh_rename: extRename, rename, unlink }, '/a/f.tmp', '/a/f.txt'),
+      publish({ ext_openssh_rename: extRename, rename, unlink, lstat }, '/a/f.tmp', '/a/f.txt'),
     ).rejects.toThrow('ENOSPC');
 
     expect(calls).toEqual([
@@ -193,6 +200,17 @@ describe('SftpManager.publishUploadedFile', () => {
       'backup-restored',
     ]);
     // The original file must never be permanently lost on this path.
+    expect(unlink).not.toHaveBeenCalled();
+  });
+  it('does not move a directory out of the way to publish an upload', async () => {
+    const ext_openssh_rename = vi.fn((_s, _d, cb) => cb(err('OP_UNSUPPORTED')));
+    const rename = vi.fn((_s, _d, cb) => cb(err('Destination exists')));
+    const lstat = vi.fn((_path, cb) => cb(null, { isFile: () => false }));
+    const unlink = vi.fn();
+    await expect(
+      publish({ ext_openssh_rename, rename, lstat, unlink }, '/a/f.tmp', '/a/f.txt'),
+    ).rejects.toThrow('Destination exists');
+    expect(rename).toHaveBeenCalledOnce();
     expect(unlink).not.toHaveBeenCalled();
   });
 });

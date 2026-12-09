@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Allow editing or clearing a saved S3 session token without re-entering the access key pair.
+- Run packaged app startup and IPC smoke tests in the macOS, Windows, and Linux CI matrix.
+
+### Changed
+
+- Compare folders in the main process and submit sync transfers in batches, with per-file results and retries for rejected files.
+- Share connection validation across create, update, and import. Separate SFTP channel lifecycle from file operations.
+- Align the documented Node.js and pnpm requirements with the locked development dependencies.
+
+### Fixed
+
+- Validate audit exports before prompting for a destination and publish them atomically so a failed export preserves an existing file.
+- Close pending remote file dialogs when their session or directory changes and discard stale presigned URL results.
+- Keep S3 objects distinct from same-named prefixes, prevent object renames from overwriting an existing destination, and use the configured region when creating AWS buckets.
+- Keep SFTP uploads from moving an existing directory aside. Bound publication waits and report when backup recovery needs attention.
+- Reject incomplete folder sync listings and recheck file metadata before queueing transfers.
+- Fix local breadcrumbs and parent navigation on Windows. Give file panes distinct accessible names and show invalid rename and folder names inline.
+
+### Security
+
+- Anchor Linux saves and downloads to an open destination directory. On macOS and Windows, recheck directory identity before publication.
+- Limit SSH private-key reads to regular files of at most 1 MiB and check file identity after opening.
+
 ## [1.3.2] - 2026-12-01
 
 ### Changed

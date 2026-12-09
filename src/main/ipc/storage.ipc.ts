@@ -8,6 +8,7 @@ import {
   assertValidPath,
 } from '../lib/validate';
 import { folderSyncService } from '../services/folder-sync-service';
+import { listLocalDirectory } from '../services/storage/local-directory';
 import { storageRegistry } from '../services/storage/registry';
 import type { StorageProvider } from '../services/storage/types';
 import { transferQueue } from '../services/transfer-queue';
@@ -21,8 +22,8 @@ const VALID_SYNC_DIRECTIONS = new Set(['sync-to-remote', 'sync-to-local', 'bi-di
 
 import { ErrorCode, LunaError } from '@shared/errors';
 import type {
+  StorageBatchResult,
   StorageDeleteParams,
-  StorageEntry,
   StorageListParams,
   StorageMkdirParams,
   StorageReadFileParams,
@@ -30,6 +31,7 @@ import type {
   StorageStatParams,
   StorageTransferParams,
 } from '@shared/types/storage-provider';
+import type { TransferType } from '@shared/types/transfer';
 import { registerHandler } from '../lib/ipc-handler';
 
 /**
@@ -66,7 +68,13 @@ export function registerStorageHandlers(): void {
   registerHandler(IPC.STORAGE_LIST, async (_event, params: StorageListParams) => {
     assertNonEmptyString(params.sessionId, 'sessionId');
     assertValidPath(params.path, 'path');
-    return requireMeteredProvider(params.sessionId).list(params.sessionId, params.path);
+    if (params.requireComplete !== undefined && typeof params.requireComplete !== 'boolean') {
+      throw new LunaError('requireComplete must be a boolean', ErrorCode.VALIDATION_ERROR);
+    }
+    const provider = requireMeteredProvider(params.sessionId);
+    return params.requireComplete
+      ? provider.list(params.sessionId, params.path, true)
+      : provider.list(params.sessionId, params.path);
   });
 
   registerHandler(IPC.STORAGE_STAT, async (_event, params: StorageStatParams) => {
@@ -143,78 +151,67 @@ export function registerStorageHandlers(): void {
   // (LIMITS.MAX_QUEUED_TRANSFERS = 1000, enforced in transferQueue.enqueue),
   // which is the correct place for it: it caps depth rather than arrival rate,
   // and the actual network work is already bounded by MAX_CONCURRENT_TRANSFERS.
-  registerHandler(IPC.STORAGE_DOWNLOAD, async (_event, params: StorageTransferParams) => {
-    assertTransferId(params.transferId);
+  async function enqueue(type: TransferType, params: StorageTransferParams): Promise<string> {
+    assertTransferId(params?.transferId);
     assertNonEmptyString(params.sessionId, 'sessionId');
     assertValidPath(params.remotePath, 'remotePath');
     const safeLocal = await assertSafeRealAbsolutePath(params.localPath, 'localPath');
     return transferQueue.enqueue(
-      'download',
+      type,
       params.sessionId,
       safeLocal,
       params.remotePath,
       params.transferId,
     );
+  }
+  registerHandler(IPC.STORAGE_DOWNLOAD, (_event, params) => enqueue('download', params));
+  registerHandler(IPC.STORAGE_UPLOAD, (_event, params) => enqueue('upload', params));
+  registerHandler(IPC.STORAGE_ENQUEUE_BATCH, async (_event, entries) => {
+    if (!Array.isArray(entries) || entries.length > LIMITS.MAX_TRANSFER_BATCH) {
+      throw new LunaError('Invalid transfer batch size', ErrorCode.VALIDATION_ERROR);
+    }
+    const results: StorageBatchResult[] = [];
+    for (const entry of entries) {
+      try {
+        if (entry?.type !== 'upload' && entry?.type !== 'download') {
+          throw new LunaError('Invalid transfer direction', ErrorCode.VALIDATION_ERROR);
+        }
+        results.push({ id: await enqueue(entry.type, entry) });
+      } catch (error) {
+        results.push({ error: LunaError.fromUnknown(error).message });
+      }
+    }
+    return results;
   });
 
-  registerHandler(IPC.STORAGE_UPLOAD, async (_event, params: StorageTransferParams) => {
-    assertTransferId(params.transferId);
-    assertNonEmptyString(params.sessionId, 'sessionId');
-    const safeLocal = await assertSafeRealAbsolutePath(params.localPath, 'localPath');
+  registerHandler(IPC.STORAGE_COMPARE_DIRECTORIES, async (_event, params) => {
+    assertNonEmptyString(params?.sessionId, 'sessionId');
+    assertValidPath(params.localPath, 'localPath');
     assertValidPath(params.remotePath, 'remotePath');
-    return transferQueue.enqueue(
-      'upload',
-      params.sessionId,
-      safeLocal,
-      params.remotePath,
-      params.transferId,
+    if (params.direction !== undefined && !VALID_SYNC_DIRECTIONS.has(params.direction)) {
+      throw new LunaError('Invalid folder comparison direction', ErrorCode.VALIDATION_ERROR);
+    }
+    const provider = requireMeteredProvider(params.sessionId);
+    const [local, remote] = await Promise.all([
+      listLocalDirectory(params.localPath, MAX_COMPARE_ENTRIES),
+      provider.list(params.sessionId, params.remotePath, true),
+    ]);
+    if (remote.length > MAX_COMPARE_ENTRIES) {
+      throw new LunaError(
+        `Folder comparison is limited to ${MAX_COMPARE_ENTRIES} remote entries. Choose a narrower folder.`,
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+    return folderSyncService.compareDirectories(
+      local
+        .filter((entry) => !entry.isDirectory)
+        .map((entry) => ({
+          relativePath: entry.name,
+          size: entry.size,
+          mtime: entry.modifiedAt,
+        })),
+      remote,
+      params.direction,
     );
   });
-
-  registerHandler(
-    IPC.STORAGE_COMPARE_DIRECTORIES,
-    (
-      _event,
-      params: {
-        sessionId?: string;
-        localEntries: { relativePath: string; size: number; mtime: number }[];
-        remoteEntries: StorageEntry[];
-        direction?: 'sync-to-remote' | 'sync-to-local' | 'bi-directional';
-      },
-    ) => {
-      // This handler was previously unvalidated and unmetered — the only limit
-      // was the global 4 MiB IPC payload cap, which still allows tens of
-      // thousands of entries per call, repeated as fast as the renderer can
-      // issue them. Comparison is O(n) with a Map per side, so that is a
-      // straightforward way to pin the main process.
-      const localEntries = params.localEntries ?? [];
-      const remoteEntries = params.remoteEntries ?? [];
-      if (!Array.isArray(localEntries) || !Array.isArray(remoteEntries)) {
-        throw new LunaError(
-          'localEntries and remoteEntries must be arrays',
-          ErrorCode.VALIDATION_ERROR,
-        );
-      }
-      if (localEntries.length > MAX_COMPARE_ENTRIES || remoteEntries.length > MAX_COMPARE_ENTRIES) {
-        throw new LunaError(
-          `Folder comparison is limited to ${MAX_COMPARE_ENTRIES} entries per side. Sync a narrower subtree.`,
-          ErrorCode.VALIDATION_ERROR,
-          { limit: MAX_COMPARE_ENTRIES },
-        );
-      }
-      if (params.direction !== undefined && !VALID_SYNC_DIRECTIONS.has(params.direction)) {
-        throw new LunaError(
-          `direction must be one of ${Array.from(VALID_SYNC_DIRECTIONS).join('|')}`,
-          ErrorCode.VALIDATION_ERROR,
-        );
-      }
-      // Per-session work like every other storage op, metered the same way.
-      // It used to be optional and to take a token for any string, so an
-      // omitted id skipped metering and junk ids created buckets — exactly the
-      // eviction trick requireMeteredProvider exists to close.
-      assertNonEmptyString(params.sessionId, 'sessionId');
-      requireMeteredProvider(params.sessionId);
-      return folderSyncService.compareDirectories(localEntries, remoteEntries, params.direction);
-    },
-  );
 }

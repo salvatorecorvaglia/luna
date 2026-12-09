@@ -309,7 +309,7 @@ export function ConnectionForm() {
             forcePathStyle: s3.forcePathStyle,
             accessKeyId: s3.accessKeyId.trim() || undefined,
             secretAccessKey: s3.secretAccessKey || undefined,
-            sessionToken: s3.sessionToken || undefined,
+            sessionToken: s3.clearSessionToken ? '' : s3.sessionToken || undefined,
             folder: common.folder.trim() || 'default',
             colorTag: common.colorTag,
             isHidden: common.isHidden,

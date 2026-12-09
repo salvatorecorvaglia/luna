@@ -40,6 +40,7 @@ export const IPC = {
   STORAGE_READ_FILE: 'storage:read-file',
   STORAGE_WRITE_FILE: 'storage:write-file',
   STORAGE_DOWNLOAD: 'storage:download',
+  STORAGE_ENQUEUE_BATCH: 'storage:enqueue-batch',
   STORAGE_UPLOAD: 'storage:upload',
   /** Fired when a list() call hit the safety cap and stopped paginating. */
   STORAGE_LIST_TRUNCATED: 'storage:list-truncated',
@@ -158,6 +159,7 @@ export const LIMITS = {
   /** Per-op storage timeout (ms). list/stat/mkdir/rename/delete/read all use this. */
   STORAGE_OP_TIMEOUT_MS: 30_000,
   /** Hard cap on transfers waiting in the queue (excluding in-flight). Protects main process from OOM. */
+  MAX_TRANSFER_BATCH: 16,
   MAX_QUEUED_TRANSFERS: 1_000,
   /** Per-op SSH connect timeout (ms). Wraps the entire connect promise so renderers never hang. */
   SSH_CONNECT_TIMEOUT_MS: 60_000,

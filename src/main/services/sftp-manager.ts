@@ -1,18 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { utimes as fsUtimes } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { Readable } from 'node:stream';
 import { BINARY_PREVIEW_EXTENSIONS, LIMITS } from '@shared/constants';
 import type { SftpEntry } from '@shared/types/sftp';
 import type { ReadStreamOptions, SFTPWrapper, WriteStreamOptions } from 'ssh2';
-import { getSftpIdleTunables, getTransferTunables } from '../config/runtime';
+import { getTransferTunables } from '../config/runtime';
 import { AbortError, SftpTransferError, SshConnectionError } from '../lib/errors';
 import log from '../lib/logger';
-import { releaseStorageBucket } from '../lib/rate-limiter';
 import { assertEditableText } from '../lib/validate';
 import { TimeoutError, withTimeout } from '../lib/with-timeout';
-import { formatPermissions, isSessionFatal } from './sftp/sftp-helpers';
-import { sshManager } from './ssh-manager';
+import { SftpChannelPool } from './sftp/channel-pool';
+import { formatPermissions } from './sftp/sftp-helpers';
 import { runPipeDownloadToFile, runPipeTransfer } from './storage/pipe-transfer';
 import { openUploadSource } from './storage/upload-source';
 
@@ -64,260 +62,7 @@ function unlinkBestEffort(sftp: SFTPWrapper, remotePath: string): Promise<void> 
   });
 }
 
-class SftpManager {
-  private sftpSessions = new Map<string, SFTPWrapper>();
-  /**
-   * In-flight SFTP-subsystem open promises, keyed by sessionId. Concurrent
-   * callers of getSftp() for the same session share one open instead of each
-   * opening a fresh subsystem and discarding all but the last — which leaks
-   * the SFTPWrapper instances we drop on the floor when `sftpSessions.set`
-   * overwrites them.
-   */
-  private opening = new Map<string, Promise<SFTPWrapper>>();
-  private lastAccess = new Map<string, number>();
-  /**
-   * Bumped whenever a session is torn down. An in-flight `client.sftp()`
-   * captures the value and refuses to install its wrapper if it has moved on —
-   * see getSftp().
-   */
-  private openGen = new Map<string, number>();
-  /** Number of in-flight ops per session — idle sweep skips sessions with leases > 0. */
-  private leases = new Map<string, number>();
-  /**
-   * Sessions in the middle of being torn down. New lease acquisitions throw
-   * so a concurrent op can't grab a session that's about to close.
-   */
-  private closing = new Set<string>();
-  /** Timer handle so the interval can be cleared on dispose. */
-  private idleCheckTimer: ReturnType<typeof setInterval> | null = null;
-
-  constructor() {
-    sshManager.onSessionDisconnect((sessionId) => {
-      this.bumpOpenGen(sessionId);
-      this.sftpSessions.delete(sessionId);
-      this.opening.delete(sessionId);
-      this.lastAccess.delete(sessionId);
-      this.leases.delete(sessionId);
-      this.closing.delete(sessionId);
-      // Free the rate-limiter bucket so disconnected sessions don't accumulate.
-      releaseStorageBucket(sessionId);
-    });
-  }
-
-  /**
-   * Start the idle-sweep timer. Call from `whenReady`, paired with dispose() on
-   * `before-quit` — this manager's lifecycle is owned by index.ts at both ends.
-   *
-   * This used to live in the constructor, which runs at import time because the
-   * module exports a singleton instance. That made the interval's period a
-   * setting read during module evaluation, which opened the database before the
-   * single-instance lock was taken. Idempotent, so a double call is harmless.
-   */
-  start(): void {
-    if (this.idleCheckTimer) return;
-    const { checkIntervalMs } = getSftpIdleTunables();
-    this.idleCheckTimer = setInterval(() => this.cleanupIdle(), checkIntervalMs);
-    // Unref so an unexpected uncaughtException-then-quit path can't be
-    // held open by this timer alone if `before-quit` doesn't fire (e.g. a
-    // crash during init). Production cleanup still goes through dispose().
-    // setInterval in Node returns a Timeout whose .unref() is always defined.
-    this.idleCheckTimer.unref();
-  }
-
-  /** Stop the idle-sweep timer. Call from `before-quit`. */
-  dispose(): void {
-    if (this.idleCheckTimer) {
-      clearInterval(this.idleCheckTimer);
-      this.idleCheckTimer = null;
-    }
-  }
-
-  private cleanupIdle(): void {
-    const now = Date.now();
-    const { idleTimeoutMs } = getSftpIdleTunables();
-    // Snapshot the entries first: closeSftp() mutates lastAccess, which
-    // would otherwise risk skipping or revisiting entries during iteration.
-    for (const [sessionId, lastTime] of Array.from(this.lastAccess)) {
-      if (
-        now - lastTime > idleTimeoutMs &&
-        (this.leases.get(sessionId) ?? 0) === 0 &&
-        !this.closing.has(sessionId)
-      ) {
-        // Mark closing *before* the synchronous close so a concurrent acquireLease
-        // (which checks the flag) can't sneak in between the check and the close.
-        this.closing.add(sessionId);
-        // Recheck after marking: if the lease counter ticked up between the
-        // earlier read and this point (single-threaded JS makes this only
-        // possible if a microtask executed mid-loop, but defending against
-        // future restructuring is cheap), bail out and leave the session.
-        if ((this.leases.get(sessionId) ?? 0) > 0) {
-          this.closing.delete(sessionId);
-          continue;
-        }
-        log.info(`[SFTP] Closing idle session: ${sessionId}`);
-        try {
-          this.closeSftp(sessionId);
-        } finally {
-          this.closing.delete(sessionId);
-        }
-      }
-    }
-  }
-
-  /** Invalidate any in-flight channel open for this session. */
-  private bumpOpenGen(sessionId: string): void {
-    this.openGen.set(sessionId, (this.openGen.get(sessionId) ?? 0) + 1);
-  }
-
-  /**
-   * Take a lease for an in-flight op. Returns the channel generation it was
-   * taken under; pass it back to releaseLease().
-   *
-   * The generation is what keeps the count honest across a close: closeSftp()
-   * and a disconnect wipe `leases`, and the ops that were in flight then still
-   * release when they unwind. Without the check those late releases
-   * decremented leases taken on the *new* channel, driving its count to zero
-   * while ops were running — and the idle sweep closes a zero-lease session.
-   */
-  private acquireLease(sessionId: string): number {
-    if (this.closing.has(sessionId)) {
-      throw new SshConnectionError('SFTP session is closing');
-    }
-    this.leases.set(sessionId, (this.leases.get(sessionId) ?? 0) + 1);
-    this.lastAccess.set(sessionId, Date.now());
-    return this.openGen.get(sessionId) ?? 0;
-  }
-
-  private releaseLease(sessionId: string, gen: number): void {
-    if ((this.openGen.get(sessionId) ?? 0) !== gen) return;
-    const next = (this.leases.get(sessionId) ?? 0) - 1;
-    if (next <= 0) this.leases.delete(sessionId);
-    else this.leases.set(sessionId, next);
-    this.lastAccess.set(sessionId, Date.now());
-  }
-
-  async getSftp(sessionId: string): Promise<SFTPWrapper> {
-    this.lastAccess.set(sessionId, Date.now());
-    const existing = this.sftpSessions.get(sessionId);
-    if (existing) return existing;
-
-    // Coalesce concurrent opens. Without this, two callers entering getSftp()
-    // before either has installed the wrapper would both call client.sftp(),
-    // each get a fresh SFTPWrapper, and the second sftpSessions.set() would
-    // strand the first (no end() call, no close listener attached → leak).
-    const inFlight = this.opening.get(sessionId);
-    if (inFlight) return inFlight;
-
-    const session = sshManager.getSession(sessionId);
-    if (!session) {
-      throw new SshConnectionError('SSH session not found');
-    }
-
-    // Wrap the sftp() callback in a timeout. ssh2's client.sftp() has no
-    // intrinsic deadline — if the server is unresponsive or the underlying
-    // TCP socket hangs mid-SSH-channel-open, the callback never fires and
-    // every subsequent SFTP op (list, stat, transfer) is queued behind a
-    // promise that will never settle. The cap mirrors STORAGE_OP_TIMEOUT_MS
-    // so the worst case for any SFTP op is one timeout window.
-    //
-    // withTimeout does not cancel the loser, and ssh2 will still invoke the
-    // callback afterwards. Two ways that used to leak a live SSH channel:
-    // the open timed out, or the session was disconnected while the channel
-    // was being established — either way the late callback ran
-    // `sftpSessions.set(...)` and installed a wrapper for a session that was
-    // already gone, with nothing left to ever call end() on it.
-    const gen = this.openGen.get(sessionId) ?? 0;
-    let abandoned = false;
-
-    const open = withTimeout(
-      new Promise<SFTPWrapper>((resolve, reject) => {
-        session.client.sftp((err, sftp) => {
-          if (err) return reject(err);
-
-          if (abandoned || (this.openGen.get(sessionId) ?? 0) !== gen) {
-            // Close the channel we just opened rather than stranding it.
-            try {
-              sftp.end();
-            } catch {
-              // already torn down
-            }
-            reject(new SshConnectionError('SFTP session closed while its channel was opening'));
-            return;
-          }
-
-          this.sftpSessions.set(sessionId, sftp);
-
-          sftp.on('close', () => {
-            // Identity-checked: a late close from a replaced channel must not
-            // remove the wrapper that superseded it.
-            if (this.sftpSessions.get(sessionId) === sftp) this.sftpSessions.delete(sessionId);
-          });
-
-          sftp.on('error', (err: unknown) => {
-            log.error(`[SFTP] Stream error for session ${sessionId}:`, err);
-          });
-
-          resolve(sftp);
-        });
-      }),
-      LIMITS.STORAGE_OP_TIMEOUT_MS,
-      `sftp:open(${sessionId})`,
-    )
-      .catch((err: unknown) => {
-        // Covers the timeout: mark the open abandoned so a callback arriving
-        // later ends its channel instead of installing it.
-        abandoned = true;
-        throw err;
-      })
-      .finally(() => {
-        // Clear the reservation once the open settles so a later disconnect →
-        // reconnect cycle can open a fresh subsystem. Equality check protects
-        // against an unrelated entry installed by a race.
-        if (this.opening.get(sessionId) === open) this.opening.delete(sessionId);
-      });
-    this.opening.set(sessionId, open);
-    return open;
-  }
-
-  /** Run an SFTP operation with timeout + auto-invalidate the session on fatal errors. */
-  private async runOp<T>(
-    sessionId: string,
-    op: string,
-    fn: (sftp: SFTPWrapper) => Promise<T>,
-    timeoutMs: number = LIMITS.STORAGE_OP_TIMEOUT_MS,
-  ): Promise<T> {
-    const gen = this.acquireLease(sessionId);
-    try {
-      const sftp = await this.getSftp(sessionId);
-      return await withTimeout(fn(sftp), timeoutMs, `sftp:${op}`);
-    } catch (err) {
-      if (this.shouldInvalidate(sessionId, err)) {
-        log.warn(`[SFTP] Invalidating session ${sessionId} after ${op} failure: ${String(err)}`);
-        // Bumps the generation, so the release below is a no-op.
-        this.closeSftp(sessionId);
-      }
-      throw err;
-    } finally {
-      this.releaseLease(sessionId, gen);
-    }
-  }
-
-  /**
-   * Whether an op failure means the channel itself is unusable.
-   *
-   * A timeout is ambiguous: it can be a hung channel, or just one slow op (a
-   * huge directory listing). Treating every timeout as fatal tore the channel
-   * down under every other op sharing it, killing unrelated transfers. So a
-   * timeout only invalidates when this op was the only one in flight — if
-   * others are still running, the channel is evidently alive enough to carry
-   * them, and a genuinely dead one will fail them with a channel error soon
-   * enough.
-   */
-  private shouldInvalidate(sessionId: string, err: unknown): boolean {
-    if (err instanceof TimeoutError) return (this.leases.get(sessionId) ?? 0) <= 1;
-    return isSessionFatal(err);
-  }
-
+class SftpManager extends SftpChannelPool {
   async list(sessionId: string, remotePath: string): Promise<SftpEntry[]> {
     return this.runOp(sessionId, 'list', (sftp) => {
       return new Promise<SftpEntry[]>((resolve, reject) => {
@@ -369,12 +114,34 @@ class SftpManager {
 
   async remove(sessionId: string, remotePath: string, isDirectory: boolean): Promise<void> {
     if (isDirectory) {
-      return this.runOp(
-        sessionId,
-        'rmdir',
-        (sftp) => this.removeDir(sftp, remotePath),
-        LIMITS.STORAGE_OP_TIMEOUT_MS * 4, // recursive ops can be slow
-      );
+      const controller = new AbortController();
+      let inFlight = 0;
+      const waiters: (() => void)[] = [];
+      const runRequest = async <T>(request: () => Promise<T>): Promise<T> => {
+        if (inFlight >= SftpManager.REMOVE_DIR_BATCH_SIZE) {
+          await new Promise<void>((resolve) => waiters.push(resolve));
+        } else {
+          inFlight++;
+        }
+        try {
+          if (controller.signal.aborted) throw new AbortError('Directory removal stopped');
+          return await request();
+        } finally {
+          const next = waiters.shift();
+          if (next) next();
+          else inFlight--;
+        }
+      };
+      try {
+        return await this.runOp(
+          sessionId,
+          'rmdir',
+          (sftp) => this.removeDir(sftp, remotePath, runRequest),
+          LIMITS.STORAGE_OP_TIMEOUT_MS * 4,
+        );
+      } finally {
+        controller.abort();
+      }
     }
     return this.runOp(sessionId, 'unlink', (sftp) => {
       return new Promise<void>((resolve, reject) => {
@@ -392,6 +159,7 @@ class SftpManager {
   private async removeDir(
     sftp: SFTPWrapper,
     dirPath: string,
+    runRequest: <T>(request: () => Promise<T>) => Promise<T>,
     depth = 0,
     visited = { count: 0 },
   ): Promise<void> {
@@ -406,15 +174,16 @@ class SftpManager {
       );
     }
 
-    const entries = await new Promise<{ filename: string; attrs: { mode: number } }[]>(
-      (resolve, reject) => {
-        sftp.readdir(dirPath, (err, list) => {
-          if (err) return reject(err);
-          resolve(
-            list.map((item) => ({ filename: item.filename, attrs: { mode: item.attrs.mode } })),
-          );
-        });
-      },
+    const entries = await runRequest(
+      () =>
+        new Promise<{ filename: string; attrs: { mode: number } }[]>((resolve, reject) => {
+          sftp.readdir(dirPath, (err, list) => {
+            if (err) return reject(err);
+            resolve(
+              list.map((item) => ({ filename: item.filename, attrs: { mode: item.attrs.mode } })),
+            );
+          });
+        }),
     );
 
     // Refuse before deleting anything in this directory. The per-entry check
@@ -444,11 +213,14 @@ class SftpManager {
           const isSymlink = fileType === 0o120000;
           const isDir = fileType === 0o40000;
           if (isDir && !isSymlink) {
-            await this.removeDir(sftp, fullPath, depth + 1, visited);
+            await this.removeDir(sftp, fullPath, runRequest, depth + 1, visited);
           } else {
-            await new Promise<void>((resolve, reject) => {
-              sftp.unlink(fullPath, (err) => (err ? reject(err) : resolve()));
-            });
+            await runRequest(
+              () =>
+                new Promise<void>((resolve, reject) => {
+                  sftp.unlink(fullPath, (err) => (err ? reject(err) : resolve()));
+                }),
+            );
           }
         }),
       );
@@ -466,9 +238,12 @@ class SftpManager {
       );
     }
 
-    await new Promise<void>((resolve, reject) => {
-      sftp.rmdir(dirPath, (err) => (err ? reject(err) : resolve()));
-    });
+    await runRequest(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          sftp.rmdir(dirPath, (err) => (err ? reject(err) : resolve()));
+        }),
+    );
   }
 
   async readFile(
@@ -683,13 +458,19 @@ class SftpManager {
     let total = 0;
     let remoteMtimeSec: number | null = null;
     try {
-      const stats = await new Promise<{ size: number; mtime: number }>((resolve, reject) => {
-        sftp.stat(remotePath, (err, st) => (err ? reject(err) : resolve(st)));
-      });
+      const stats = await withTimeout(
+        new Promise<{ size: number; mtime: number }>((resolve, reject) => {
+          sftp.stat(remotePath, (err, st) => (err ? reject(err) : resolve(st)));
+        }),
+        LIMITS.STORAGE_OP_TIMEOUT_MS,
+        'sftp:download-stat',
+        signal,
+      );
       total = stats.size;
       remoteMtimeSec = stats.mtime;
     } catch {
-      // size unknown — progress will lack a denominator
+      if (signal.aborted) throw new AbortError('Transfer cancelled');
+      // Size unknown. Progress will lack a denominator.
     }
 
     // One snapshot per transfer instead of three synchronous sqlite reads.
@@ -704,20 +485,14 @@ class SftpManager {
     await runPipeDownloadToFile({
       source: readStream,
       localPath,
+      confined: true,
+      modifiedAt: remoteMtimeSec ?? undefined,
       signal,
       total,
       onStep,
       abortCleanupDelayMs,
       highWaterMark,
     });
-
-    // Mirror of the upload side: keep the remote mtime so a downloaded file
-    // doesn't immediately look locally modified to Folder Sync.
-    if (remoteMtimeSec) {
-      await fsUtimes(localPath, remoteMtimeSec, remoteMtimeSec).catch((err: unknown) => {
-        log.debug(`[SFTP] Could not preserve mtime on ${localPath}: ${String(err)}`);
-      });
-    }
   }
 
   /**
@@ -799,7 +574,11 @@ class SftpManager {
         // remote copy is always "newer" than its source, so Folder Sync reported
         // every uploaded file as modified again and bi-directional sync pulled it
         // straight back down. Best-effort: some servers refuse setstat.
-        await this.setRemoteMtime(sftp, remotePath, localMtimeSec);
+        await withTimeout(
+          this.setRemoteMtime(sftp, remotePath, localMtimeSec),
+          LIMITS.STORAGE_OP_TIMEOUT_MS,
+          'sftp:preserve-mtime',
+        ).catch((err) => log.debug('[SFTP] Could not preserve upload mtime:', err));
       } finally {
         readStream.destroy();
       }
@@ -832,80 +611,82 @@ class SftpManager {
    * rather than deleting it outright — if the final rename then fails for
    * any reason, the original is restored instead of being lost.
    */
-  private publishUploadedFile(
+  private async publishUploadedFile(
     sftp: SFTPWrapper,
     tempPath: string,
     destPath: string,
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const fallback = (): void => {
-        sftp.rename(tempPath, destPath, (renameErr) => {
-          if (!renameErr) {
-            resolve();
-            return;
-          }
-          const backupPath = `${tempPath}.bak`;
-          sftp.rename(destPath, backupPath, (backupErr) => {
-            if (backupErr) {
-              // Nothing to move aside, or it genuinely can't be renamed for
-              // another reason — surface the original error rather than
-              // attempt anything further.
-              reject(renameErr);
-              return;
-            }
-            sftp.rename(tempPath, destPath, (finalErr) => {
-              if (finalErr) {
-                // Restore the original rather than leave the user's file gone.
-                sftp.rename(backupPath, destPath, () => reject(finalErr));
-                return;
-              }
-              sftp.unlink(backupPath, () => resolve());
-            });
-          });
-        });
-      };
+    const operation = <T>(promise: Promise<T>) =>
+      withTimeout(promise, LIMITS.STORAGE_OP_TIMEOUT_MS, 'sftp:publish-upload');
+    const rename = (source: string, destination: string) =>
+      operation(
+        new Promise<void>((resolve, reject) => {
+          sftp.rename(source, destination, (err) => (err ? reject(err) : resolve()));
+        }),
+      );
 
-      // ssh2 reports a missing posix-rename@openssh.com extension by throwing
-      // synchronously rather than through the callback, so both paths must
-      // reach the fallback.
-      try {
-        sftp.ext_openssh_rename(tempPath, destPath, (extErr) => {
-          if (!extErr) {
-            resolve();
-            return;
-          }
-          fallback();
-        });
-      } catch {
-        fallback();
+    try {
+      await operation(
+        new Promise<void>((resolve, reject) => {
+          sftp.ext_openssh_rename(tempPath, destPath, (err) => (err ? reject(err) : resolve()));
+        }),
+      );
+      return;
+    } catch (error) {
+      if (error instanceof TimeoutError) throw error;
+    }
+
+    let renameError: unknown;
+    try {
+      await rename(tempPath, destPath);
+      return;
+    } catch (error) {
+      if (error instanceof TimeoutError) throw error;
+      renameError = error;
+    }
+
+    const isRegular = await operation(
+      new Promise<boolean>((resolve) => {
+        sftp.lstat(destPath, (err, attrs) => resolve(!err && attrs.isFile()));
+      }),
+    );
+    if (!isRegular) throw renameError;
+
+    const backupPath = `${tempPath}.bak`;
+    try {
+      await rename(destPath, backupPath);
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        throw new SftpTransferError(
+          `Could not confirm backup. Check ${destPath} and ${backupPath}`,
+        );
       }
-    });
+      throw renameError;
+    }
+    try {
+      await rename(tempPath, destPath);
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        throw new SftpTransferError(
+          `Could not confirm upload. Check ${destPath} and ${backupPath}`,
+        );
+      }
+      try {
+        await rename(backupPath, destPath);
+      } catch {
+        throw new SftpTransferError(
+          `Could not confirm restoration. Check ${destPath} and ${backupPath}`,
+        );
+      }
+      throw error;
+    }
+    await unlinkBestEffort(sftp, backupPath);
   }
 
   // Download()/upload() removed from this class. They were one-line
   // delegations to transferQueue.enqueue(...) and forced sftp-manager to
   // import transferQueue, which in turn imports sftp-manager — a cycle.
   // The IPC layer now calls transferQueue.enqueue directly.
-
-  closeSftp(sessionId: string): void {
-    // Invalidate any channel still being opened, so it ends itself rather than
-    // installing over the close we are performing here.
-    this.bumpOpenGen(sessionId);
-    const sftp = this.sftpSessions.get(sessionId);
-    if (sftp) {
-      try {
-        sftp.end();
-      } catch {
-        // ignore close errors on an already-broken handle
-      }
-      this.sftpSessions.delete(sessionId);
-    }
-    // The reservation was left behind, so a close racing an open stranded an
-    // entry in `opening` that every later getSftp() would await forever.
-    this.opening.delete(sessionId);
-    this.lastAccess.delete(sessionId);
-    this.leases.delete(sessionId);
-  }
 }
 
 export const sftpManager = new SftpManager();

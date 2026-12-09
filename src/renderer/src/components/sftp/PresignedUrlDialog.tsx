@@ -1,5 +1,5 @@
 import { Check, Copy, Link2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { DialogShell } from '@/components/common/DialogShell';
 import { Button, IconButton, Spinner } from '@/components/ui';
@@ -21,18 +21,23 @@ export function PresignedUrlDialog({ open, entry, sessionId, onClose }: Presigne
   const [generatedUrl, setGeneratedUrl] = useState('');
   const { copied, markCopied, reset: resetCopied } = useCopiedFlag();
 
-  // Reset state when opening/closing
-  useEffect(() => {
+  const generation = useRef(0);
+  useLayoutEffect(() => {
     if (open) {
       setExpiryType('1h');
       setCustomSeconds('3600');
       setGeneratedUrl('');
+      setGenerating(false);
       resetCopied();
     }
-  }, [open, resetCopied]);
+    return () => {
+      generation.current++;
+    };
+  }, [open, entry, sessionId, resetCopied]);
 
   const handleGenerate = async () => {
     if (!entry) return;
+    const request = ++generation.current;
     setGenerating(true);
     setGeneratedUrl('');
     resetCopied();
@@ -52,13 +57,15 @@ export function PresignedUrlDialog({ open, entry, sessionId, onClose }: Presigne
         path: entry.path,
         expiresSec,
       });
+      if (request !== generation.current) return;
       setGeneratedUrl(url);
       toast.success('Presigned URL generated successfully');
     } catch (err: unknown) {
+      if (request !== generation.current) return;
       const message = err instanceof Error ? err.message : String(err);
       toast.error(`Failed to generate URL: ${message}`);
     } finally {
-      setGenerating(false);
+      if (request === generation.current) setGenerating(false);
     }
   };
 

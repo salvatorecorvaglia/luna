@@ -22,7 +22,6 @@ import type {
   S3ConnectParams,
   S3TestConnectionConfig,
   StorageDeleteParams,
-  StorageEntry,
   StorageListParams,
   StorageMkdirParams,
   StorageReadFileParams,
@@ -206,15 +205,12 @@ const api = {
     writeFile: (params: { sessionId: string; path: string; content: string }) =>
       invoke(IPC.STORAGE_WRITE_FILE, params),
     download: (params: StorageTransferParams) => invoke(IPC.STORAGE_DOWNLOAD, params),
+    enqueueBatch: (entries: IpcRequest<typeof IPC.STORAGE_ENQUEUE_BATCH>) =>
+      invoke(IPC.STORAGE_ENQUEUE_BATCH, entries),
     upload: (params: StorageTransferParams) => invoke(IPC.STORAGE_UPLOAD, params),
     onListTruncated: createEventListener(IPC.STORAGE_LIST_TRUNCATED),
-    compareDirectories: (params: {
-      /** Must be a live storage session; the call draws from its rate bucket. */
-      sessionId: string;
-      localEntries: { relativePath: string; size: number; mtime: number }[];
-      remoteEntries: StorageEntry[];
-      direction?: 'sync-to-remote' | 'sync-to-local' | 'bi-directional';
-    }) => invoke(IPC.STORAGE_COMPARE_DIRECTORIES, params),
+    compareDirectories: (params: IpcRequest<typeof IPC.STORAGE_COMPARE_DIRECTORIES>) =>
+      invoke(IPC.STORAGE_COMPARE_DIRECTORIES, params),
   },
 
   // S3 sessions

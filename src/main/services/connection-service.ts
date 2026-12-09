@@ -602,6 +602,29 @@ export class ConnectionService {
       throw validationError('Switching to S3 requires both an access key ID and a secret key');
     }
 
+    const candidate = rowToConnection(existing);
+    for (const field of Object.keys(UPDATE_FIELD_MAP)) {
+      const proposed = (input as unknown as Record<string, unknown>)[field];
+      if (proposed !== undefined) {
+        (candidate as unknown as Record<string, unknown>)[field] = proposed;
+      }
+    }
+    const normalized = normaliseConnectionFields(candidate);
+    // Persist the same normalized values used by create and import. A provider
+    // change also clears fields belonging to the previous provider.
+    for (const [field, column] of Object.entries(UPDATE_FIELD_MAP)) {
+      if (!(field in normalized)) continue;
+      const position = assignments.indexOf(`${column} = ?`);
+      const value = normalized[field as keyof NormalisedConnectionFields];
+      const stored =
+        field === 'portForwards' ? JSON.stringify(value) : (value as string | number | null);
+      if (position >= 0) values[position] = stored;
+      else if (providerChanged) {
+        assignments.push(`${column} = ?`);
+        values.splice(values.length - 1, 0, stored);
+      }
+    }
+
     const updateTx = db.transaction(() => {
       db.prepare(`UPDATE connections SET ${assignments.join(', ')} WHERE id = ?`).run(...values);
 
@@ -620,13 +643,19 @@ export class ConnectionService {
         } else if (input.passphrase) {
           storeCredential(input.id, input.passphrase);
         }
-      } else if (provider === 's3' && (input.accessKeyId || input.secretAccessKey)) {
+      } else if (
+        provider === 's3' &&
+        (input.accessKeyId || input.secretAccessKey || input.sessionToken !== undefined)
+      ) {
         storeCredential(
           input.id,
           JSON.stringify({
             accessKeyId: input.accessKeyId ?? prev?.accessKeyId,
             secretAccessKey: input.secretAccessKey ?? prev?.secretAccessKey,
-            sessionToken: input.sessionToken ?? prev?.sessionToken,
+            sessionToken:
+              input.sessionToken === undefined
+                ? prev?.sessionToken
+                : input.sessionToken || undefined,
           }),
         );
       }

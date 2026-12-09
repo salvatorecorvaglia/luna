@@ -80,6 +80,27 @@ describe('storage file operations', () => {
     },
   );
 
+  it('dismisses pending remote actions when the active storage session changes', async () => {
+    const api = installFakeApi();
+    const initialProps = props();
+    const { result, rerender } = renderHook(useStorageFileOperations, { initialProps });
+    act(() => {
+      result.current.handleRemoteDelete(file('old.txt'));
+      result.current.handleRemoteRename(file('old.txt'));
+      result.current.handleRemoteMkdir();
+      result.current.setPresignedTarget(file('old.txt'));
+    });
+    rerender({ ...initialProps, activeSessionId: 'session-b' });
+    expect(result.current.presignedTarget).toBeNull();
+    await act(async () => {
+      await result.current.handleDeleteConfirm();
+      await result.current.handleRenameConfirm('new.txt');
+    });
+    expect(api.storage.delete).not.toHaveBeenCalled();
+    expect(api.storage.rename).not.toHaveBeenCalled();
+    expect(result.current.mkdirOpen).toBe(false);
+  });
+
   it('rejects traversal names and invalidates the listing after a successful rename', async () => {
     const api = installFakeApi();
     const initialProps = props();

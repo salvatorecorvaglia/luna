@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { DialogShell } from '@/components/common/DialogShell';
 import { Button } from '@/components/ui';
 import { Z } from '@/lib/z-layers';
@@ -11,6 +11,7 @@ interface PromptDialogProps {
   defaultValue?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  validate?: (value: string) => string | null;
   onConfirm: (value: string) => void;
   onCancel: () => void;
 }
@@ -23,10 +24,13 @@ export function PromptDialog({
   defaultValue = '',
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
+  validate,
   onConfirm,
   onCancel,
 }: PromptDialogProps) {
   const [value, setValue] = useState(defaultValue);
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Reset value when dialog opens. Setting state in an effect is intentional
@@ -36,6 +40,7 @@ export function PromptDialog({
   useEffect(() => {
     if (open) {
       setValue(defaultValue);
+      setError(null);
       requestAnimationFrame(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
@@ -46,7 +51,9 @@ export function PromptDialog({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (value.trim()) {
-      onConfirm(value.trim());
+      const reason = validate?.(value) ?? null;
+      setError(reason);
+      if (!reason) onConfirm(value.trim());
     }
   };
 
@@ -79,10 +86,20 @@ export function PromptDialog({
           // Strip leading whitespace as the user types so the disabled-state
           // of the submit button matches the value that would actually be
           // submitted.
-          onChange={(e) => setValue(e.target.value.replace(/^\s+/, ''))}
+          onChange={(e) => {
+            setValue(e.target.value.replace(/^\s+/, ''));
+            setError(null);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           placeholder={placeholder}
           className="form-input mt-3"
         />
+        {error && (
+          <p id={errorId} role="alert" className="mt-2 text-xs text-destructive-fg">
+            {error}
+          </p>
+        )}
         <div className="mt-4 flex items-center justify-between gap-2">
           <span className="text-3xs uppercase tracking-wider text-muted-foreground/70">
             Enter to confirm · Esc to cancel

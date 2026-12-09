@@ -16,6 +16,8 @@ import type { CreateSnippetInput, Snippet, UpdateSnippetInput } from './snippet'
 import type {
   S3ConnectParams,
   S3TestConnectionConfig,
+  StorageBatchEntry,
+  StorageBatchResult,
   StorageDeleteParams,
   StorageEntry,
   StorageListParams,
@@ -133,6 +135,7 @@ export interface IpcHandlerMap {
     response: void;
   };
   'storage:download': { request: StorageTransferParams; response: string };
+  'storage:enqueue-batch': { request: StorageBatchEntry[]; response: StorageBatchResult[] };
   'storage:upload': { request: StorageTransferParams; response: string };
 
   // S3
@@ -180,7 +183,7 @@ export interface IpcHandlerMap {
   'shell:cli-reference': { request: string; response: CliCommandDoc[] };
   'shell:export-audit-log': {
     request: AuditExportOptions;
-    response: { success: boolean; path: string };
+    response: { success: true; path: string } | null;
   };
 
   // Local terminal (PTY)
@@ -205,8 +208,8 @@ export interface IpcHandlerMap {
     request: {
       /** Draws from this session's rate bucket; must be a live storage session. */
       sessionId: string;
-      localEntries: { relativePath: string; size: number; mtime: number }[];
-      remoteEntries: StorageEntry[];
+      localPath: string;
+      remotePath: string;
       direction?: 'sync-to-remote' | 'sync-to-local' | 'bi-directional';
     };
     response: FolderDiffResult;

@@ -143,12 +143,12 @@ describe('FileList component', () => {
     expect(rows).toEqual(['src', 'package.json', 'readme.md']);
 
     // Click on Size header to sort by size ascending (dir is still first since directories always stay on top)
-    fireEvent.click(screen.getByRole('columnheader', { name: /Size/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Size/i }));
     rows = screen.getAllByRole('option').map((row) => row.querySelector('.truncate')?.textContent);
     expect(rows).toEqual(['src', 'package.json', 'readme.md']); // package.json (1.0 KB) < readme.md (2.0 KB)
 
     // Click on Size header again to sort by size descending
-    fireEvent.click(screen.getByRole('columnheader', { name: /Size/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Size/i }));
     rows = screen.getAllByRole('option').map((row) => row.querySelector('.truncate')?.textContent);
     expect(rows).toEqual(['src', 'readme.md', 'package.json']); // readme.md (2.0 KB) > package.json (1.0 KB)
   });

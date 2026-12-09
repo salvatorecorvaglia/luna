@@ -1,7 +1,7 @@
 import { isCancellation, toastArgs } from '@shared/error-messages';
 import { fileExtension, previewMimeForExt } from '@shared/file-types';
 import type { FileEntry } from '@shared/types/sftp';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { copyToClipboard } from '@/lib/clipboard';
 import { invalidEntryNameReason } from '@/lib/entry-names';
@@ -78,6 +78,14 @@ export function useStorageFileOperations({
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [presignedTarget, setPresignedTarget] = useState<FileEntry | null>(null);
   const [folderSyncOpen, setFolderSyncOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    setRenameTarget(null);
+    setDeleteTarget(null);
+    setMkdirOpen(false);
+    setPresignedTarget(null);
+    setFolderSyncOpen(false);
+  }, [activeSessionId, remotePath]);
 
   const setPreviewFile = useStorageStore((s) => s.setPreviewFile);
 
@@ -159,12 +167,12 @@ export function useStorageFileOperations({
   const handleRenameConfirm = useCallback(
     async (rawName: string) => {
       if (!activeSessionId || !renameTarget) return;
-      setRenameTarget(null);
       const invalid = invalidEntryNameReason(rawName);
       if (invalid) {
         toast.error(invalid);
         return;
       }
+      setRenameTarget(null);
       const newName = rawName.trim();
       if (newName === renameTarget.name) return;
 
@@ -221,12 +229,12 @@ export function useStorageFileOperations({
   const handleMkdirConfirm = useCallback(
     async (rawName: string) => {
       if (!activeSessionId) return;
-      setMkdirOpen(false);
       const invalid = invalidEntryNameReason(rawName);
       if (invalid) {
         toast.error(invalid);
         return;
       }
+      setMkdirOpen(false);
       const name = rawName.trim();
 
       const newPath = joinRemotePath(remotePath, name);

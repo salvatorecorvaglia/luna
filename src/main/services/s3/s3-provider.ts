@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream';
 import {
+  type BucketLocationConstraint,
   type CommonPrefix,
   CopyObjectCommand,
   CreateBucketCommand,
@@ -34,6 +35,8 @@ interface S3Session {
   client: S3Client;
   connectionId: string;
   connectionName: string;
+  customEndpoint: boolean;
+  region: string;
   /** Optional default bucket — when set, the renderer typically opens here. */
   defaultBucket?: string;
 }
@@ -85,6 +88,8 @@ class S3StorageProvider implements StorageProvider {
       client,
       connectionId: opts.connectionId,
       connectionName: opts.connectionName,
+      customEndpoint: Boolean(opts.endpoint),
+      region: opts.region || 'us-east-1',
       defaultBucket: opts.defaultBucket,
     });
   }
@@ -172,7 +177,7 @@ class S3StorageProvider implements StorageProvider {
     }
   }
 
-  async list(sessionId: string, path: string): Promise<StorageEntry[]> {
+  async list(sessionId: string, path: string, requireComplete = false): Promise<StorageEntry[]> {
     return this.runOp(sessionId, 'list', async (client) => {
       const { bucket, key } = parseS3Path(path);
       // Captured outside the closure so the truncation guard at the bottom
@@ -249,6 +254,11 @@ class S3StorageProvider implements StorageProvider {
         throw wrapS3Error('list-objects', err);
       }
       if (truncated) {
+        if (requireComplete) {
+          throw new S3StorageError(
+            'Folder comparison requires a complete listing. Choose a narrower prefix.',
+          );
+        }
         // The renderer otherwise sees a normal list and has no way to know
         // the bucket had more entries beyond the cap. Surface a structured
         // event so the SFTP/S3 file pane can show a "results truncated"
@@ -328,7 +338,17 @@ class S3StorageProvider implements StorageProvider {
       if (!key) {
         // top-level: create the bucket itself
         try {
-          await client.send(new CreateBucketCommand({ Bucket: bucket }));
+          const region = this.sessions.get(sessionId)?.region ?? 'us-east-1';
+          const location =
+            !this.sessions.get(sessionId)?.customEndpoint && region !== 'us-east-1'
+              ? { LocationConstraint: region as BucketLocationConstraint }
+              : undefined;
+          await client.send(
+            new CreateBucketCommand({
+              Bucket: bucket,
+              ...(location && { CreateBucketConfiguration: location }),
+            }),
+          );
         } catch (err) {
           throw wrapS3Error('create-bucket', err);
         }
@@ -358,6 +378,7 @@ class S3StorageProvider implements StorageProvider {
         // the reverse, neither of which CopyObject can express.
         throw new S3StorageError('Cannot rename between a bucket and an object key');
       }
+      if (a.bucket === b.bucket && a.key === b.key) return;
       if (a.key.endsWith('/')) {
         // A "folder" is a key prefix, not an object. CopyObject on the prefix
         // failed with an opaque NoSuchKey; say what's actually unsupported.
@@ -380,10 +401,18 @@ class S3StorageProvider implements StorageProvider {
           new CopyObjectCommand({
             Bucket: b.bucket,
             Key: b.key,
+            IfNoneMatch: '*',
             CopySource: `/${a.bucket}/${encodedKey}`,
           }),
         );
-        await client.send(new DeleteObjectCommand({ Bucket: a.bucket, Key: a.key }));
+        try {
+          await client.send(new DeleteObjectCommand({ Bucket: a.bucket, Key: a.key }));
+        } catch (error) {
+          throw new S3StorageError(
+            'Object copied, but source deletion failed. Both paths may still exist.',
+            error,
+          );
+        }
       } catch (err) {
         throw wrapS3Error('rename', err);
       }
@@ -563,6 +592,7 @@ class S3StorageProvider implements StorageProvider {
     return runPipeDownloadToFile({
       source: body,
       localPath,
+      confined: true,
       signal,
       total,
       onStep,

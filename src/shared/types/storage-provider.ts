@@ -1,3 +1,5 @@
+import type { TransferType } from './transfer';
+
 export type StorageProviderKind = 'sftp' | 's3';
 
 /** Unified directory entry that works for SFTP, local FS, and S3 (where
@@ -27,6 +29,7 @@ export interface StorageStatResult {
 }
 
 export interface StorageListParams {
+  requireComplete?: boolean;
   sessionId: string;
   path: string;
 }
@@ -75,3 +78,9 @@ export interface S3TestConnectionConfig {
   sessionToken?: string;
   defaultBucket?: string;
 }
+
+export interface StorageBatchEntry extends StorageTransferParams {
+  type: TransferType;
+}
+
+export type StorageBatchResult = { id: string } | { error: string };

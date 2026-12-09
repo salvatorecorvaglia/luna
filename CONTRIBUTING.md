@@ -6,14 +6,6 @@ Thank you for your interest in contributing to **Luna**! We welcome contribution
 
 ## 🛠️ Local Development Setup
 
-To contribute code, you will need to set up a local development environment.
-
-### Prerequisites
-
--   **Node.js:** Ensure you have Node.js version `22.x` or higher installed.
--   **pnpm:** We use `pnpm` (version `11.x`) to manage our workspace dependencies. Do not use `npm` or `yarn`.
--   **Native Modules Build Dependencies:** Luna uses native modules (such as `node-pty` and `better-sqlite3`). You may need basic build tools installed on your operating system (e.g., Xcode Command Line Tools on macOS, Build Tools on Windows, or `build-essential` on Linux).
-
 ### Setting Up the Repository
 
 1.  **Fork and Clone:** Fork Luna to your own GitHub account, then clone it locally:

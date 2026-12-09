@@ -1,3 +1,4 @@
+import type { StorageBatchEntry, StorageBatchResult } from '@shared/types/storage-provider';
 import { vi } from 'vitest';
 import type { LunaAPI } from '../preload';
 import { __setApiForTesting } from '../renderer/src/services/api';
@@ -136,7 +137,7 @@ const FAKE_WORKSPACE: WorkspacePreset = {
 };
 
 export function createFakeApi(): Mocked<LunaAPI> {
-  return {
+  const api = {
     window: {
       minimize: resolves(undefined),
       maximize: resolves(undefined),
@@ -184,6 +185,17 @@ export function createFakeApi(): Mocked<LunaAPI> {
       writeFile: resolves(undefined),
       download: vi.fn(async (params: StorageTransferParams) => params.transferId),
       upload: vi.fn(async (params: StorageTransferParams) => params.transferId),
+      enqueueBatch: vi.fn(async (entries: StorageBatchEntry[]): Promise<StorageBatchResult[]> => {
+        const results: StorageBatchResult[] = [];
+        for (const { type, ...entry } of entries) {
+          try {
+            results.push({ id: await api.storage[type](entry) });
+          } catch (error) {
+            results.push({ error: error instanceof Error ? error.message : String(error) });
+          }
+        }
+        return results;
+      }),
       onListTruncated: listener(),
       compareDirectories: resolves({
         items: [],
@@ -272,6 +284,7 @@ export function createFakeApi(): Mocked<LunaAPI> {
       delete: resolves(undefined),
     },
   } satisfies Mocked<LunaAPI>;
+  return api;
 }
 
 /**

@@ -7,10 +7,10 @@ import {
 } from '../../../../src/main/services/s3/s3-helpers';
 
 describe('prefixToEntry', () => {
-  it('strips the trailing slash from the prefix in the path', () => {
+  it('preserves the delimiter to distinguish the prefix from an object', () => {
     expect(prefixToEntry('mybucket', 'logs/', 'logs')).toEqual({
       name: 'logs',
-      path: '/mybucket/logs',
+      path: '/mybucket/logs/',
       size: 0,
       modifiedAt: 0,
       isDirectory: true,
@@ -21,7 +21,7 @@ describe('prefixToEntry', () => {
 
   it('preserves nested prefix segments', () => {
     const e = prefixToEntry('mybucket', 'logs/2026/', '2026');
-    expect(e.path).toBe('/mybucket/logs/2026');
+    expect(e.path).toBe('/mybucket/logs/2026/');
   });
 });
 

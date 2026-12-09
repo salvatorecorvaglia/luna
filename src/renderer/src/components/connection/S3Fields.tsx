@@ -161,11 +161,22 @@ export function S3Fields({
           id={`${fieldId}-stok`}
           type="password"
           value={s3.sessionToken}
+          disabled={s3.clearSessionToken}
           onChange={(e) => onS3Change({ sessionToken: e.target.value })}
           onBlur={() => markTouched('sessionToken')}
-          placeholder="(STS only)"
+          placeholder={isEditing ? '(unchanged)' : '(STS only)'}
           className="form-input"
         />
+        {isEditing && (
+          <label className="mt-2 flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={s3.clearSessionToken ?? false}
+              onChange={(event) => onS3Change({ clearSessionToken: event.target.checked })}
+            />
+            Clear saved session token
+          </label>
+        )}
       </FormField>
 
       <div className="flex items-end gap-3">

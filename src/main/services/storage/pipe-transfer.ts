@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { rename, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { rename, unlink, utimes } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { AbortError } from '../../lib/errors';
 import log from '../../lib/logger';
+import { openDestinationDirectory } from './destination-directory';
 import type { StepCallback } from './types';
 
 /**
@@ -176,6 +177,8 @@ export interface PipeDownloadToFileOptions {
   source: Readable;
   /** Real destination path. The download writes to a unique sibling until it succeeds. */
   localPath: string;
+  confined?: boolean;
+  modifiedAt?: number;
   signal: AbortSignal;
   total: number;
   onStep: StepCallback;
@@ -208,45 +211,65 @@ export async function runPipeDownloadToFile(options: PipeDownloadToFileOptions):
     highWaterMark,
     mapSourceError,
   } = options;
-  const tempPath = join(dirname(localPath), `${PARTIAL_DOWNLOAD_SUFFIX}-${randomUUID()}`);
-  let ownsTemp = false;
-  const writeStream = createWriteStream(tempPath, { highWaterMark, flags: 'wx', mode: 0o600 });
-  writeStream.once('open', () => {
-    ownsTemp = true;
-  });
-
-  await runPipeTransfer({
-    source,
-    sink: writeStream,
-    signal,
-    total,
-    onStep,
-    // An abort landing microseconds after the last byte hit disk must not
-    // discard a temp file that is already complete.
-    isComplete: () => writeStream.writableFinished,
-    discardPartial: async () => {
-      if (!ownsTemp) return;
-      // Always removed on this path. A size-based "it's complete, keep it"
-      // guard used to live here, but the transfer still rejects as cancelled
-      // afterwards, so the rename below never ran and the full-size temp file
-      // was simply orphaned next to the destination.
-      await unlink(tempPath).catch((err: NodeJS.ErrnoException) => {
-        if (err.code !== 'ENOENT') {
-          log.warn(`[transfer] Failed to remove partial download ${tempPath}:`, err.message);
-        }
-      });
-    },
-    abortCleanupDelayMs,
-    mapSourceError,
-  });
-
-  // Only reached once the transfer genuinely succeeded — publish it.
+  const ignoreOpeningError = () => {};
+  source.on('error', ignoreOpeningError);
+  const directory = await openDestinationDirectory(localPath, options.confined)
+    .catch((error) => {
+      source.destroy();
+      throw error;
+    })
+    .finally(() => source.off('error', ignoreOpeningError));
   try {
-    await rename(tempPath, localPath);
-  } catch (err) {
-    await unlink(tempPath).catch(() => {
-      // best-effort — the rename error is the one that matters to the caller
+    if (source.errored) throw source.errored;
+    const tempPath = directory.path(`${PARTIAL_DOWNLOAD_SUFFIX}-${randomUUID()}`);
+    let ownsTemp = false;
+    const writeStream = createWriteStream(tempPath, { highWaterMark, flags: 'wx', mode: 0o600 });
+    writeStream.once('open', () => {
+      ownsTemp = true;
     });
-    throw err;
+
+    await runPipeTransfer({
+      source,
+      sink: writeStream,
+      signal,
+      total,
+      onStep,
+      // An abort landing microseconds after the last byte hit disk must not
+      // discard a temp file that is already complete.
+      isComplete: () => writeStream.writableFinished,
+      discardPartial: async () => {
+        if (!ownsTemp) return;
+        // Always removed on this path. A size-based "it's complete, keep it"
+        // guard used to live here, but the transfer still rejects as cancelled
+        // afterwards, so the rename below never ran and the full-size temp file
+        // was simply orphaned next to the destination.
+        await unlink(tempPath).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== 'ENOENT') {
+            log.warn(`[transfer] Failed to remove partial download ${tempPath}:`, err.message);
+          }
+        });
+      },
+      abortCleanupDelayMs,
+      mapSourceError,
+    });
+
+    // Only reached once the transfer genuinely succeeded — publish it.
+    try {
+      if (options.modifiedAt !== undefined) {
+        const mtime = options.modifiedAt;
+        await utimes(tempPath, mtime, mtime).catch((error) =>
+          log.debug('[transfer] Could not preserve download timestamp:', error),
+        );
+      }
+      await directory.assertCurrent();
+      await rename(tempPath, directory.path(basename(localPath)));
+    } catch (err) {
+      await unlink(tempPath).catch(() => {
+        // best-effort — the rename error is the one that matters to the caller
+      });
+      throw err;
+    }
+  } finally {
+    await directory.close();
   }
 }

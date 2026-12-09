@@ -143,6 +143,15 @@ describe('S3StorageProvider — list', () => {
     expect(s3Send).toHaveBeenCalledTimes(2);
   });
 
+  it('refuses to return partial entries to a folder comparison', async () => {
+    s3Send.mockResolvedValueOnce({
+      Contents: [{ Key: 'a' }, { Key: 'b' }, { Key: 'c' }],
+    });
+    await expect(s3StorageProvider.list('sess', '/bucket-a', true)).rejects.toThrow(
+      /complete listing/,
+    );
+  });
+
   it('truncates at the configured cap and emits a truncation event', async () => {
     // MAX_S3_LIST_ENTRIES is mocked to 2 for this file.
     s3Send.mockResolvedValueOnce({
@@ -208,6 +217,25 @@ describe('S3StorageProvider — mkdir', () => {
     expect(s3Send).toHaveBeenCalledTimes(1);
   });
 
+  it('sets the bucket location for an AWS region outside us-east-1', async () => {
+    s3StorageProvider.openSession('sess', {
+      ...SESSION_OPTS,
+      endpoint: undefined,
+      region: 'eu-west-1',
+    });
+    s3Send.mockResolvedValue({});
+    await s3StorageProvider.mkdir('sess', '/regional-bucket');
+    expect(s3Send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: {
+          Bucket: 'regional-bucket',
+          CreateBucketConfiguration: { LocationConstraint: 'eu-west-1' },
+        },
+      }),
+      expect.anything(),
+    );
+  });
+
   it('writes a zero-byte folder-marker object for a key path', async () => {
     s3Send.mockImplementation(async (cmd: unknown) => {
       expect(commandName(cmd)).toBe(PutObjectCommand.name);
@@ -228,6 +256,7 @@ describe('S3StorageProvider — rename', () => {
     const calls: string[] = [];
     s3Send.mockImplementation(async (cmd: unknown) => {
       calls.push(commandName(cmd));
+      if (cmd instanceof CopyObjectCommand) expect(cmd.input.IfNoneMatch).toBe('*');
       return {};
     });
 

@@ -17,6 +17,7 @@ import { type ConnectionRow, getDatabase } from '../services/database';
 import { buildS3ClientConfig } from '../services/s3/s3-helpers';
 import { type S3SessionOptions, s3StorageProvider } from '../services/s3/s3-provider';
 import { storageRegistry } from '../services/storage/registry';
+import { transferQueue } from '../services/transfer-queue';
 
 /**
  * Hard cap on concurrent S3 sessions, mirroring MAX_SSH_SESSIONS in
@@ -119,6 +120,8 @@ export function registerS3Handlers(): void {
     }
 
     const opts = loadConfig(params.connectionId);
+    if (s3StorageProvider.hasSession(params.sessionId))
+      transferQueue.cancelBySession(params.sessionId);
     s3StorageProvider.openSession(params.sessionId, opts);
     storageRegistry.register(params.sessionId, s3StorageProvider);
     return { sessionId: params.sessionId };
@@ -130,6 +133,7 @@ export function registerS3Handlers(): void {
     // and fails fast instead of receiving a provider whose S3Client is being
     // destroyed under it.
     storageRegistry.markClosing(sessionId);
+    transferQueue.cancelBySession(sessionId);
     s3StorageProvider.closeSession(sessionId);
     storageRegistry.unregister(sessionId);
     releaseStorageBucket(sessionId);
