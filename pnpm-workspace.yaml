@@ -11,6 +11,8 @@ overrides:
   # Patched versions for Electron packaging and native module rebuilds.
   'minimatch@>=7.0.0 <11.0.10': '^11.0.10'
   'tar@^7.0.0': '^8.0.2'
+  # node-gyp 12 uses the streaming extraction API removed in tar 8.
+  '@electron/rebuild@4.2.1>node-gyp': '13.2.0'
   '@electron/asar@^3.0.0': '^4.3.4'
   '@electron/universal@^2.0.0': '^3.0.6'
   'glob@^14.0.0': '^14.0.6'
