@@ -8,8 +8,14 @@ overrides:
   # @xmldom/xmldom <0.8.15 - XML fragment injection
   fast-uri: '^3.1.9'
   '@xmldom/xmldom': '^0.8.15'
-  # CVE-2026-118764 affects the minimatch versions used by Electron packaging.
-  'minimatch@>=7.0.0 <11.0.1': '11.0.1'
+  # Patched versions for Electron packaging and native module rebuilds.
+  'minimatch@>=7.0.0 <11.0.10': '^11.0.10'
+  'tar@^7.0.0': '^8.0.2'
+  '@electron/asar@^3.0.0': '^4.3.4'
+  '@electron/universal@^2.0.0': '^3.0.6'
+  'glob@^14.0.0': '^14.0.6'
+  # Luna builds NSIS installers. Electron Builder loads this peer only for Squirrel.
+  'app-builder-lib@26.18.0>electron-builder-squirrel-windows': '-'
   'brace-expansion@^1.1.0': '^1.1.21'
   'brace-expansion@^2.0.0': '^2.1.7'
   'brace-expansion@^5.0.0': '^5.0.12'
