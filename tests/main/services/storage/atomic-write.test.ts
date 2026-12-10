@@ -27,12 +27,15 @@ describe('atomic text saves', () => {
   });
   it('retains the original if a write fails after producing partial content', async () => {
     const originalOpen = fs.open;
-    vi.spyOn(fs, 'open').mockImplementationOnce(async (path, flags, mode) => {
+    vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
       const handle = await originalOpen(path, flags, mode);
-      vi.spyOn(handle, 'writeFile').mockImplementationOnce(async () => {
-        await handle.write('partial');
-        throw new Error('ENOSPC');
-      });
+      // Linux opens the destination directory before opening the temporary file.
+      if (flags === 'wx') {
+        vi.spyOn(handle, 'writeFile').mockImplementationOnce(async () => {
+          await handle.write('partial');
+          throw new Error('ENOSPC');
+        });
+      }
       return handle;
     });
     await expect(atomicWriteText(target, 'replacement')).rejects.toThrow('ENOSPC');
