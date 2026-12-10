@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compare folders in the main process and submit sync transfers in batches, with per-file results and retries for rejected files.
 - Share connection validation across create, update, and import. Separate SFTP channel lifecycle from file operations.
 - Align the documented Node.js and pnpm requirements with the locked development dependencies.
+- Update the AWS SDK S3 packages to `3.1188.0`, Electron to `45.7.0`, Framer Motion to `15.0.2`, Lucide to `1.89.0`, and Vite to `8.4.2`.
 
 ### Fixed
 
