@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       release:
-        description: Skip checks that depend on external vulnerability data
+        description: Build and verify release artifacts after branch CI has passed
         type: boolean
         default: false
 
@@ -25,6 +25,7 @@ env:
 
 jobs:
   quality:
+    if: ${{ !inputs.release }}
     name: Lint & Typecheck
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -56,6 +57,7 @@ jobs:
         continue-on-error: false
 
   test:
+    if: ${{ !inputs.release }}
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -96,6 +98,7 @@ jobs:
           retention-days: 14
 
   e2e:
+    if: ${{ !inputs.release }}
     name: E2E (Electron)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
