@@ -67,7 +67,7 @@
     "electron-vite": "^6.0.0",
     "framer-motion": "^15.0.2",
     "jsdom": "^31.1.0",
-    "lucide-react": "^1.89.0",
+    "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "^2.0.8",
