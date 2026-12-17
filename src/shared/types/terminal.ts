@@ -86,9 +86,4 @@ export type PaneNode =
     };
 
 export type TerminalThemeName =
-  | 'dracula'
-  | 'nord'
-  | 'tokyo-night'
-  | 'gruvbox'
-  | 'one-dark'
-  | 'monokai';
+  'dracula' | 'nord' | 'tokyo-night' | 'gruvbox' | 'one-dark' | 'monokai';

@@ -2,12 +2,7 @@ export type TransferType = 'upload' | 'download';
 export type TransferStatus = 'queued' | 'active' | 'completed' | 'error' | 'cancelled';
 
 export type TransferErrorClass =
-  | 'timeout'
-  | 'permission'
-  | 'disk-full'
-  | 'connection'
-  | 'cancelled'
-  | 'unknown';
+  'timeout' | 'permission' | 'disk-full' | 'connection' | 'cancelled' | 'unknown';
 
 export interface TransferItem {
   id: string;

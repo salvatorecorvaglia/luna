@@ -38,12 +38,7 @@ export function describeSshError(err: unknown): string {
  * message.
  */
 export type TransferErrorClass =
-  | 'timeout'
-  | 'permission'
-  | 'disk-full'
-  | 'connection'
-  | 'cancelled'
-  | 'unknown';
+  'timeout' | 'permission' | 'disk-full' | 'connection' | 'cancelled' | 'unknown';
 
 export function classifyTransferError(err: unknown): TransferErrorClass {
   if (!(err instanceof Error)) return 'unknown';
