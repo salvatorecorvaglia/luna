@@ -2,6 +2,21 @@
   <img src="resources/luna.svg" alt="Luna logo" width="96" height="96">
 </p>
 
+<p align="center">
+  <a href="https://github.com/salvatorecorvaglia/luna/releases/latest"><img src="https://img.shields.io/github/v/release/salvatorecorvaglia/luna?label=release&style=flat-square&labelColor=14161b&color=397dbf" alt="Release"></a>
+  <a href="https://github.com/salvatorecorvaglia/luna/releases"><img src="https://img.shields.io/github/downloads/salvatorecorvaglia/luna/total?label=downloads&style=flat-square&labelColor=14161b&color=449160" alt="Downloads"></a>
+  <a href="https://github.com/salvatorecorvaglia/luna"><img src="https://img.shields.io/github/stars/salvatorecorvaglia/luna?label=stars&logo=github&logoColor=white&style=flat-square&labelColor=14161b&color=af7928" alt="Stars"></a>
+  <a href="https://github.com/salvatorecorvaglia/luna/commits/main"><img src="https://img.shields.io/github/last-commit/salvatorecorvaglia/luna?label=last%20commit&style=flat-square&labelColor=14161b&color=c3437b" alt="Last commit"></a>
+  <a href="https://github.com/salvatorecorvaglia/luna/blob/main/LICENSE"><img src="https://img.shields.io/github/license/salvatorecorvaglia/luna?label=license&style=flat-square&labelColor=14161b&color=6850d8" alt="License"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-x64-397dbf?style=flat-square&labelColor=14161b" alt="Windows x64">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-c3437b?style=flat-square&labelColor=14161b&logo=apple&logoColor=white" alt="macOS Apple Silicon | Intel">
+  <img src="https://img.shields.io/badge/Linux-x64%20%7C%20ARM64-af7928?style=flat-square&labelColor=14161b&logo=linux&logoColor=white" alt="Linux x64 | ARM64">
+  <img src="https://img.shields.io/badge/built%20with-Electron%20%C2%B7%20React%20%C2%B7%20TypeScript-6850d8?style=flat-square&labelColor=14161b" alt="Built with Electron · React · TypeScript">
+</p>
+
 # Luna
 
 **Cross-platform remote & local workflow workstation**
