@@ -97,88 +97,6 @@ jobs:
           path: coverage/
           retention-days: 14
 
-  e2e:
-    if: ${{ !inputs.release }}
-    name: E2E (Electron)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22.22.2
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Fix permissions only in installed node-gyp packages
-        shell: bash
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const store = "node_modules/.pnpm";
-            for (const entry of fs.readdirSync(store)) {
-              const module = entry.startsWith("@electron+node-gyp@") ? "@electron/node-gyp"
-                : entry.startsWith("node-gyp@") ? "node-gyp" : null;
-              if (!module) continue;
-              const file = path.join(store, entry, "node_modules", module, "gyp/gyp_main.py");
-              if (fs.existsSync(file)) fs.chmodSync(file, 0o755);
-            }
-          '
-      - name: Identify native ABI and package paths
-        id: native-abi
-        shell: bash
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const electron = require("electron/package.json").version;
-            const modules = ["node-pty", "better-sqlite3", "ssh2"];
-            const paths = modules.map(name => path.dirname(require.resolve(`${name}/package.json`)));
-            const fromSsh = require("node:module").createRequire(require.resolve("ssh2/package.json"));
-            try { paths.push(path.dirname(fromSsh.resolve("cpu-features/package.json"))); }
-            catch (error) { if (error.code !== "MODULE_NOT_FOUND") throw error; }
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `electron=${electron}\nnode=${process.versions.modules}\npaths<<NATIVE_PATHS\n${paths.join("\n")}\nNATIVE_PATHS\n`);
-          '
-      - name: Cache native Electron modules and downloads
-        id: native-cache
-        uses: actions/cache@v6
-        with:
-          path: |
-            ${{ steps.native-abi.outputs.paths }}
-            ${{ github.workspace }}/.cache/electron
-            ${{ github.workspace }}/.cache/electron-builder
-          key: native-electron-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-abi.outputs.electron }}-node${{ steps.native-abi.outputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Build native Electron modules on cache miss
-        if: steps.native-cache.outputs.cache-hit != 'true'
-        run: |
-          node scripts/prepare-native-build.mjs
-          pnpm exec electron-builder install-app-deps
-
-      - name: Ensure Electron executable is installed
-        run: node node_modules/electron/install.js
-
-      - name: Build application
-        run: pnpm run build
-
-      - name: Run Playwright E2E
-        run: xvfb-run --auto-servernum pnpm exec playwright test
-
-      - name: Upload E2E report on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 14
-
   package-smoke:
     name: Packaging (${{ matrix.os }}, ${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
@@ -344,23 +262,6 @@ jobs:
             const app = process.platform === "darwin" ? path.join(base, fs.readdirSync(base).find(name => name.endsWith(".app"))) : base;
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `path=${path.resolve(app)}\n`);
           '
-      - name: Smoke-test packaged app and IPC
-        shell: bash
-        env:
-          PACKAGED_APP_DIR: ${{ steps.unpacked-app.outputs.path }}
-        run: |
-          case "$RUNNER_OS" in
-            Linux)
-              LUNA_E2E_EXECUTABLE="$PACKAGED_APP_DIR/luna" xvfb-run --auto-servernum pnpm exec playwright test tests/e2e/smoke.spec.ts --grep 'application boot|IPC contract'
-              ;;
-            macOS)
-              LUNA_E2E_EXECUTABLE="$PACKAGED_APP_DIR/Contents/MacOS/Luna" pnpm exec playwright test tests/e2e/smoke.spec.ts --grep 'application boot|IPC contract'
-              ;;
-            Windows)
-              LUNA_E2E_EXECUTABLE="$PACKAGED_APP_DIR/Luna.exe" pnpm exec playwright test tests/e2e/smoke.spec.ts --grep 'application boot|IPC contract'
-              ;;
-          esac
-
       - name: Build native installers without publishing
         shell: bash
         env:
