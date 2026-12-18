@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Update the AWS SDK S3 packages to `3.1192.0`, Electron to `45.8.1`, Framer Motion to `15.0.3`, Lucide to `1.94.0`, Playwright to `1.66.0`, Vite to `8.4.4`, and Biome to `2.6.11`.
 - Require successful CI for the tagged commit before building release artifacts, and skip ordinary CI jobs during release builds.
+- Expand `.gitignore` to exclude local runtime and deployment state and agent tooling directories.
 
 ## [1.4.0] - 2026-12-10
 
