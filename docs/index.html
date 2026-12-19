@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Luna — SSH terminals, SFTP and S3 for your desktop</title>
+    <meta name="description" content="Work across local shells, SSH sessions, SFTP servers and S3 buckets in Luna, an open-source desktop app for macOS, Windows and Linux.">
+    <link rel="icon" href="luna.svg">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body id="top">
+    <header>
+      <a class="brand" href="#top"><img src="luna.svg" width="38" height="38" alt="">Luna</a>
+      <nav aria-label="Main"><a href="#features">Features</a><a href="#screenshots">Screenshots</a><a href="#stack">Tech stack</a></nav>
+      <a class="button github" href="https://github.com/salvatorecorvaglia/luna"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.39v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.93-.89-1.18-.89-1.18-.73-.5.05-.49.05-.49.81.06 1.24.83 1.24.83.71 1.23 1.87.87 2.33.67.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.88 3.75-3.67 3.95.29.25.54.74.54 1.49v2.2c0 .22.15.47.55.39A8 8 0 0 0 8 0Z"/></svg>GitHub ↗</a>
+    </header>
+    <main>
+      <div class="hero">
+        <a class="badge" href="https://github.com/salvatorecorvaglia/luna/blob/main/LICENSE">Open source · MIT License</a>
+        <h1>One workspace for<br><span>local &amp; remote.</span></h1>
+        <p>Luna brings SSH terminals, SFTP file transfers, and S3 storage together in one desktop app for macOS, Windows, and Linux.</p>
+        <div class="actions">
+          <div class="sky"></div>
+          <a class="button primary" href="https://github.com/salvatorecorvaglia/luna/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download Luna</a>
+          <a class="button" href="#features">Explore features ↓</a>
+        </div>
+        <a class="frame" href="shell.png"><img src="shell.png" width="1280" height="730" alt="Luna running Docker Compose in a local terminal beside saved SSH connections"></a>
+      </div>
+      <section id="features">
+        <h2>Features</h2>
+        <div class="grid">
+          <article>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h8"/></svg>
+            <h3>SSH &amp; local shells</h3>
+            <p>Split terminal panes, save layouts, and broadcast commands across active sessions.</p>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19V5h7l3 3h10v11zM8 13h8m-3-3 3 3-3 3"/></svg>
+            <h3>SFTP transfers</h3>
+            <p>Compare local and remote folders by size and timestamp, then queue uploads or downloads.</p>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 3 3.5 3.5 0 0 1 0 7Z"/></svg>
+            <h3>S3 storage</h3>
+            <p>Browse buckets on AWS, MinIO, or Cloudflare R2 and share objects with expiring links.</p>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>
+            <h3>SSH tunnels</h3>
+            <p>Set up local, remote, or SOCKS5 forwarding and check active ports in the status bar.</p>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-5-7 5z"/></svg>
+            <h3>Snippets &amp; macros</h3>
+            <p>Find saved commands in the Snippet Vault or record a sequence of keystrokes to replay later.</p>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h5"/></svg>
+            <h3>Inline editing</h3>
+            <p>Preview files, search their contents, and edit small configuration files directly on the server.</p>
+          </article>
+        </div>
+      </section>
+      <section id="screenshots">
+        <h2>Screenshots</h2>
+        <div class="shots">
+          <a href="demo.png"><img loading="lazy" src="demo.png" alt="Luna home screen with saved servers">Connection manager ↗</a>
+          <a href="settings.png"><img loading="lazy" src="settings.png" alt="Terminal settings with Tokyo Night selected">Terminal themes ↗</a>
+        </div>
+      </section>
+      <section id="stack">
+        <h2>Tech stack</h2><p>Electron runs the desktop app. React and TypeScript power the interface, with xterm.js rendering the terminal and SSH2 handling remote connections.</p>
+        <a class="button" href="https://github.com/salvatorecorvaglia/luna#readme">Read the documentation ↗</a>
+      </section>
+    </main>
+    <footer><a href="#top">↑ Back to top</a><a href="https://github.com/salvatorecorvaglia/luna/releases/latest">Download Luna ↗</a></footer>
+  </body>
+</html>
