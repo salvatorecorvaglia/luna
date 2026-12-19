@@ -685,4 +685,3 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
 /** Selective store hook helpers to avoid unnecessary component re-renders */
 export const useActiveSessionId = () => useTerminalStore((s) => s.activeSessionId);
 export const useTerminalTheme = () => useTerminalStore((s) => s.terminalTheme);
-export const useTerminalTabOrder = () => useTerminalStore((s) => s.tabOrder);

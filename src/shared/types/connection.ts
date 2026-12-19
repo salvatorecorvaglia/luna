@@ -117,12 +117,3 @@ export interface ExportedConnection {
   keepaliveCountMax?: number;
   portForwards?: PortForwardingConfig[];
 }
-
-export interface ConnectionHistory {
-  id: string;
-  connectionId: string;
-  connectedAt: number;
-  disconnectedAt?: number;
-  durationSecs?: number;
-  error?: string;
-}

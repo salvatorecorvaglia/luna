@@ -107,14 +107,3 @@ async function connectToS3Once(connectionId: string): Promise<string | null> {
     return null;
   }
 }
-
-export async function disconnectS3(sessionId: string): Promise<void> {
-  const { removeStorageSession, activeSessionId, setActiveSessionId } = useStorageStore.getState();
-  try {
-    await getApi().s3.disconnect(sessionId);
-  } catch {
-    // best-effort
-  }
-  removeStorageSession(sessionId);
-  if (activeSessionId === sessionId) setActiveSessionId(null);
-}
