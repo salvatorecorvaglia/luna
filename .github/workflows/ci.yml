@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-15-intel, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -183,12 +183,17 @@ jobs:
     name: Packaging (${{ matrix.os }}, ${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    env:
+      TARGET_ARCH: ${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, arch: arm64 }
+          # Cross-build both macOS architectures on Intel runners: GitHub's
+          # arm64 macOS hosted runners are capacity-constrained and jobs queued
+          # on them frequently fail before ever starting.
           - { os: macos-15-intel, arch: x64 }
+          - { os: macos-15-intel, arch: arm64 }
           - { os: ubuntu-24.04, arch: x64 }
           - { os: ubuntu-24.04-arm, arch: arm64 }
           - { os: windows-2025, arch: x64 }
@@ -245,12 +250,12 @@ jobs:
             ${{ steps.native-abi.outputs.paths }}
             ${{ github.workspace }}/.cache/electron
             ${{ github.workspace }}/.cache/electron-builder
-          key: native-electron-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-abi.outputs.electron }}-node${{ steps.native-abi.outputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: native-electron-v3-${{ runner.os }}-${{ matrix.arch }}-${{ runner.arch }}-${{ steps.native-abi.outputs.electron }}-node${{ steps.native-abi.outputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Build native Electron modules on cache miss
         if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
           node scripts/prepare-native-build.mjs
-          pnpm exec electron-builder install-app-deps
+          pnpm exec electron-builder install-app-deps --arch "$TARGET_ARCH"
 
       - name: Ensure Electron executable is installed
         run: node node_modules/electron/install.js
@@ -258,7 +263,7 @@ jobs:
         shell: bash
         run: |
           pnpm run build
-          pnpm exec electron-builder --dir --"$(node -p 'process.arch')" -c.npmRebuild=false --publish never
+          pnpm exec electron-builder --dir "--$TARGET_ARCH" -c.npmRebuild=false --publish never
 
       - name: Assert native helpers are unpacked from the asar
         shell: bash
@@ -288,7 +293,7 @@ jobs:
           fi
           native="$ptyroot/build/Release"
           if [ ! -f "$native/pty.node" ]; then
-            native="$ptyroot/prebuilds/$(node -p 'process.platform + "-" + process.arch')"
+            native="$ptyroot/prebuilds/$(node -p 'process.platform + "-" + process.env.TARGET_ARCH')"
           fi
           echo "node-pty loads native artifacts from: ${native#"$unpacked"/}"
 
@@ -305,6 +310,12 @@ jobs:
               fi
               ;;
             macOS)
+              expected_arch="$TARGET_ARCH"
+              if [ "$expected_arch" = x64 ]; then expected_arch=x86_64; fi
+              if ! lipo -archs "$native/pty.node" | tr ' ' '\n' | grep -qx "$expected_arch"; then
+                echo "::error::node-pty pty.node is not built for $expected_arch: $(lipo -archs "$native/pty.node")"
+                fail=1
+              fi
               helper="$native/spawn-helper"
               if [ ! -f "$helper" ]; then
                 echo "::error::node-pty spawn-helper is not unpacked — local terminals will not start"
@@ -345,6 +356,8 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `path=${path.resolve(app)}\n`);
           '
       - name: Smoke-test packaged app and IPC
+        # Cross-compiled macOS arm64 builds cannot execute on Intel runners.
+        if: ${{ !(matrix.os == 'macos-15-intel' && matrix.arch == 'arm64') }}
         shell: bash
         env:
           PACKAGED_APP_DIR: ${{ steps.unpacked-app.outputs.path }}
@@ -369,7 +382,7 @@ jobs:
           PREPACKAGED_APP: ${{ steps.unpacked-app.outputs.path }}
         run: |
           set -euo pipefail
-          arch="--$(node -p 'process.arch')"
+          arch="--$TARGET_ARCH"
           case "$RUNNER_OS" in
             Linux) pnpm exec electron-builder --linux AppImage deb "$arch" --prepackaged "$PREPACKAGED_APP" --publish never ;;
             macOS) pnpm exec electron-builder --mac dmg zip "$arch" --prepackaged "$PREPACKAGED_APP" --publish never ;;
