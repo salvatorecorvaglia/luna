@@ -37,7 +37,7 @@
     "electron-log": "^5.4.4",
     "electron-updater": "^6.8.11",
     "node-pty": "^1.1.0",
-    "ssh2": "^1.17.0"
+    "ssh2": "^2.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
