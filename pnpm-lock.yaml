@@ -216,8 +216,8 @@ importers:
         specifier: ^13.2.0
         version: 13.2.0
       electron-log:
-        specifier: ^5.4.4
-        version: 5.4.4
+        specifier: ^5.5.0
+        version: 5.5.0
       electron-updater:
         specifier: ^6.8.11
         version: 6.8.11(supports-color@7.2.0)
@@ -1646,8 +1646,8 @@ packages:
     engines: {node: '>=14.0.0'}
     hasBin: true
 
-  electron-log@5.4.4:
-    resolution: {integrity: sha512-istWgaXjBfURBSS8LWVW9C3jsc6+ac+tY1lXrQEOTp0lVj+a4OlO1Tmqb36GgnEUDv92DGC9VI1HNXwJinWpgA==}
+  electron-log@5.5.0:
+    resolution: {integrity: sha512-a5igrpgWxweHRMxH1UXtULXfuaPkD492sBXNZmtBtjD2z0KXc5lzHCYPmpmehbC2aaR5VIhdnLvYEL3KzXxEuA==}
     engines: {node: '>= 14'}
 
   electron-publish@26.18.0:
@@ -4111,7 +4111,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron-log@5.4.4: {}
+  electron-log@5.5.0: {}
 
   electron-publish@26.18.0(supports-color@7.2.0):
     dependencies:

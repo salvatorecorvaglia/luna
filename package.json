@@ -34,7 +34,7 @@
     "@aws-sdk/lib-storage": "^3.1197.0",
     "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "better-sqlite3": "^13.2.0",
-    "electron-log": "^5.4.4",
+    "electron-log": "^5.5.0",
     "electron-updater": "^6.8.11",
     "node-pty": "^1.1.0",
     "ssh2": "^2.0.0"

@@ -105,3 +105,4 @@ minimumReleaseAgeExclude:
   - '@tanstack/virtual-core@3.19.13 || 3.19.16 || 3.19.18 || 3.22.1'
   - tailwind-merge@3.7.2
   - '@aws-sdk/xml-builder@3.972.45'
+  - electron-log@5.5.0
