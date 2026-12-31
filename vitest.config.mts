@@ -45,8 +45,7 @@ export default defineConfig({
       // that stops a blob being moved between rows, the locked-keyring path that
       // must never regenerate the master key, file:// navigation allowlisting,
       // SOCKS5 request parsing under fragmentation, port-forward config
-      // validation and the public-bind gate, password-manager reference grammar
-      // and argument-injection refusal, sliding-window rate limiting, the
+      // validation and the public-bind gate, sliding-window rate limiting, the
       // transfer queue including download-destination exclusivity, emit
       // redaction plus the RAW_CHANNELS allowlist, the IPC error shape (no stack
       // or metadata across the bridge), local-terminal output batching and the

@@ -41,12 +41,6 @@ const s3ConnectLimiter = new SlidingWindowLimiter(20, 60_000, 'S3 connect');
  */
 const s3TestLimiter = new SlidingWindowLimiter(10, 60_000, 'S3 connection test');
 
-/** Test-only: reset the connect limiters between cases. */
-export function __resetS3ConnectLimiter(): void {
-  s3ConnectLimiter.reset();
-  s3TestLimiter.reset();
-}
-
 /** AWS SigV4 refuses presigned URLs valid for more than 7 days. */
 const MAX_PRESIGN_EXPIRY_SEC = 7 * 24 * 60 * 60;
 /** Below a minute the URL is unusable by the time it reaches the clipboard. */
