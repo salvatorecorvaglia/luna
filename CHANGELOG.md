@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update `ssh2` to `2.0.0` and refresh the AWS SDK for S3.
+- Remove unused password manager and shell history services.
+- Update pnpm to `12.31.0` and Biome to `2.6.12`.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added
