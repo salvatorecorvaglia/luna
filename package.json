@@ -5,7 +5,7 @@
   "main": "./out/main/index.js",
   "author": "Salvatore Corvaglia",
   "license": "MIT",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=24.15.0",
     "pnpm": "12.23.0"
