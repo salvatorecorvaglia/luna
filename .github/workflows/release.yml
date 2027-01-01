@@ -312,18 +312,25 @@ jobs:
           if __name__ == "__main__":
               sys.exit(main())
           PYTHON
-      - name: Publish verified installers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Extract release notes from CHANGELOG.md
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           notes="$RUNNER_TEMP/release-notes.md"
           awk -v version="$version" '
-            /^## / { heading=$2; gsub(/[][]/, "", heading); selected=(heading==version); next }
+            /^##[[:space:]]/ { selected = ($2 == "[" version "]"); next }
             selected { print }
           ' CHANGELOG.md > "$notes"
-          if ! grep -q '[^[:space:]]' "$notes"; then printf 'Luna %s\n' "$GITHUB_REF_NAME" > "$notes"; fi
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::Missing or empty CHANGELOG.md section for $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - name: Publish verified installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes.md"
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Luna $GITHUB_REF_NAME" --notes-file "$notes"
           fi
