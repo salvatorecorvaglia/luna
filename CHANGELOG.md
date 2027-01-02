@@ -9,9 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Update `ssh2` to `2.0.0` and refresh the AWS SDK for S3.
+- Update `ssh2` to `2.0.0` and the AWS SDK for S3 to `3.1200.0`.
+- Update Electron to `45.8.3`, Framer Motion to `15.1.0`, Lucide React to
+  `1.98.0`, and `@tanstack/react-virtual` to `3.15.7`.
 - Remove unused password manager and shell history services.
-- Update pnpm to `12.31.0` and Biome to `2.6.12`.
+- Remove the outdated pnpm engine constraint from `package.json`.
+- Update pnpm to `12.31.0` and Biome to `2.6.12`, and add the Biome schema
+  reference to `biome.json`.
+- Configure Dependabot cooldowns, grouped minor and patch updates, and scoped
+  commit messages.
+- Fail release publication when `CHANGELOG.md` has no section for the release
+  tag.
 
 ## [1.4.1] - 2026-12-23
 
