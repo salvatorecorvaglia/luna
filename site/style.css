@@ -23,9 +23,7 @@
   --glow: rgba(91, 70, 224, 0.12);
   --grad: linear-gradient(100deg, #0284c7 0%, #5b46e0 52%, #9333ea 100%);
   --header: rgba(250, 250, 251, 0.78);
-  --shadow:
-    0 1px 2px rgba(16, 16, 24, 0.05),
-    0 28px 60px -24px rgba(16, 16, 24, 0.22);
+  --shadow: 0 1px 2px rgba(16, 16, 24, 0.05), 0 28px 60px -24px rgba(16, 16, 24, 0.22);
   --radius: 12px;
   --font:
     Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
@@ -50,9 +48,7 @@
     --glow: rgba(139, 140, 255, 0.13);
     --grad: linear-gradient(100deg, #38bdf8 0%, #8b8cff 52%, #c084fc 100%);
     --header: rgba(8, 9, 16, 0.72);
-    --shadow:
-      0 1px 2px rgba(0, 0, 0, 0.5),
-      0 30px 70px -24px rgba(0, 0, 0, 0.75);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 30px 70px -24px rgba(0, 0, 0, 0.75);
   }
 }
 

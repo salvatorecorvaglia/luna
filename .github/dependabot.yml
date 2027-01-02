@@ -7,15 +7,15 @@ updates:
     cooldown:
       default-days: 3
     commit-message:
-      prefix: "chore"
-      include: "scope"
+      prefix: 'chore'
+      include: 'scope'
     groups:
       security-minor-patch:
         applies-to: security-updates
-        patterns: ["*"]
+        patterns: ['*']
         update-types: [minor, patch]
       github-actions-minor-patch:
-        patterns: ["*"]
+        patterns: ['*']
         update-types: [minor, patch]
   - package-ecosystem: 'npm'
     directory: '/'
@@ -25,12 +25,12 @@ updates:
       default-days: 3
       semver-major-days: 7
     commit-message:
-      prefix: "chore"
-      include: "scope"
+      prefix: 'chore'
+      include: 'scope'
     groups:
       security-minor-patch:
         applies-to: security-updates
-        patterns: ["*"]
+        patterns: ['*']
         update-types: [minor, patch]
       production:
         dependency-type: production
